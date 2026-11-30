@@ -73,6 +73,7 @@ dependencies {
     implementation("androidx.palette:palette-ktx:1.0.0")
 
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.2")
+    implementation("net.jthink:jaudiotagger:3.0.1")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

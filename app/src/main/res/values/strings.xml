@@ -19,6 +19,8 @@
     <string name="playlist_name_hint">Nombre de la playlist</string>
     <string name="now_playing">Reproduciendo</string>
     <string name="queue">Cola</string>
+    <string name="lyrics">Letras</string>
+    <string name="no_lyrics">Sin letras disponibles para esta canción</string>
     <string name="equalizer">Ecualizador</string>
     <string name="equalizer_unavailable">El ecualizador no está disponible en este dispositivo</string>
     <string name="bass_boost">Refuerzo de graves</string>

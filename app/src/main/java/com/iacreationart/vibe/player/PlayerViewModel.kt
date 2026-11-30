@@ -17,14 +17,18 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
+import com.iacreationart.vibe.data.Lyrics
+import com.iacreationart.vibe.data.LyricsRepository
 import com.iacreationart.vibe.data.Song
 import com.iacreationart.vibe.data.albumArtUri
 import com.iacreationart.vibe.data.playbackUri
 import com.iacreationart.vibe.playback.PlaybackService
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 fun Song.toMediaItem(): MediaItem = MediaItem.Builder()
     .setMediaId(id.toString())
@@ -60,6 +64,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var repeatMode by mutableStateOf(Player.REPEAT_MODE_OFF)
         private set
+    var lyrics by mutableStateOf<Lyrics?>(null)
+        private set
+
+    private val lyricsCache = HashMap<Long, Lyrics?>()
 
     private var tickerJob: Job? = null
 
@@ -79,6 +87,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             val c = controller ?: return
             currentIndex = c.currentMediaItemIndex
             currentSong = queue.getOrNull(c.currentMediaItemIndex)
+            lyrics = null
             positionMs = 0L
         }
 
@@ -129,10 +138,25 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun loadLyrics(song: Song) {
+        if (lyricsCache.containsKey(song.id)) {
+            lyrics = lyricsCache[song.id]
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val loaded = runCatching { LyricsRepository.load(song) }.getOrNull()
+            withContext(Dispatchers.Main) {
+                lyricsCache[song.id] = loaded
+                if (currentSong?.id == song.id) lyrics = loaded
+            }
+        }
+    }
+
     fun play(songs: List<Song>, index: Int) {
         val c = controller ?: return
         if (songs.isEmpty()) return
         queue = songs
+        lyrics = null
         val clamped = index.coerceIn(0, songs.lastIndex)
         c.setMediaItems(songs.map { it.toMediaItem() }, clamped, 0L)
         c.prepare()

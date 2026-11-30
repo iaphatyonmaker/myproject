@@ -15,6 +15,7 @@ data class Song(
     val track: Int,
     val year: Int,
     val folder: String,
+    val path: String = "",
     val sizeBytes: Long,
     val mimeType: String,
     val externalUri: String? = null,

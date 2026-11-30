@@ -19,6 +19,8 @@
     <string name="playlist_name_hint">Playlist name</string>
     <string name="now_playing">Now playing</string>
     <string name="queue">Queue</string>
+    <string name="lyrics">Lyrics</string>
+    <string name="no_lyrics">No lyrics available for this song</string>
     <string name="equalizer">Equalizer</string>
     <string name="equalizer_unavailable">The equalizer is not available on this device</string>
     <string name="bass_boost">Bass boost</string>

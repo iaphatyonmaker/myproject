@@ -20,3 +20,7 @@
 
 # Coil
 -dontwarn coil.**
+
+# Jaudiotagger (lectura de letras embebidas)
+-keep class org.jaudiotagger.** { *; }
+-dontwarn org.jaudiotagger.**

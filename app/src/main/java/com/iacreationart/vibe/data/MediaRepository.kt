@@ -61,6 +61,7 @@ object MediaRepository {
                     track = cursor.getInt(trackIdx) % 1000,
                     year = cursor.getInt(yearIdx),
                     folder = path.substringBeforeLast('/', ""),
+                    path = path,
                     sizeBytes = cursor.getLong(sizeIdx),
                     mimeType = cursor.getString(mimeIdx) ?: "",
                 )

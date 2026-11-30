@@ -7,6 +7,7 @@ Reproductor de música para Android inspirado en Poweramp, con diseño moderno (
 - **Biblioteca completa**: canciones, álbumes (cuadrícula con portadas), artistas, carpetas y playlists propias.
 - **Reproductor en segundo plano** con notificación multimedia y controles (Media3 MediaSession), compatible con audífonos bluetooth y botones del headset.
 - **Cola de reproducción** visible y editable (saltar a cualquier canción).
+- **Letras**: sincronizadas si existe un archivo `.lrc` junto al audio (misma carpeta, mismo nombre), o embebidas en las etiquetas del archivo (USLT en MP3, LYRICS en FLAC/M4A, vía jaudiotagger). Panel con autoscroll resaltando el verso activo.
 - **Ecualizador de 5 bandas** + refuerzo de graves + virtualizador (`android.media.audiofx`), disponible en casi todos los dispositivos.
 - **Diseño dinámico**: el color de la pantalla "Reproduciendo" se extrae de la portada del álbum (Palette).
 - **Temas claro y oscuro**, con opción "sistema" y acento dinámico conmutable.
@@ -63,6 +64,7 @@ app/src/main/java/com/iacreationart/vibe/
 ├── data/
 │   ├── Models.kt                # Song / Album / Artist / Folder
 │   ├── MediaRepository.kt       # Lectura de MediaStore
+│   ├── Lyrics.kt                # Letras .lrc / embebidas (parser + loader)
 │   └── PlaylistStore.kt         # Playlists en JSON local
 ├── playback/
 │   ├── PlaybackService.kt       # Servicio Media3 + foco de audio

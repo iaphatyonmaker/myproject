@@ -16,11 +16,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Repeat
@@ -53,6 +55,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.Player
@@ -63,6 +66,7 @@ import coil.request.ImageRequest
 import coil.request.SuccessResult
 import com.iacreationart.vibe.R
 import com.iacreationart.vibe.ThemeState
+import com.iacreationart.vibe.data.Lyrics
 import com.iacreationart.vibe.data.albumArtUri
 import com.iacreationart.vibe.playback.EqualizerManager
 import com.iacreationart.vibe.playback.EqualizerState
@@ -81,6 +85,11 @@ fun NowPlayingScreen(
     var accent by remember { mutableStateOf<Color?>(null) }
     var showQueue by remember { mutableStateOf(false) }
     var showEqualizer by remember { mutableStateOf(false) }
+    var showLyrics by remember { mutableStateOf(false) }
+
+    LaunchedEffect(song) {
+        if (song != null) player.loadLyrics(song)
+    }
 
     LaunchedEffect(song?.albumId) {
         if (song == null || !ThemeState.dynamicAccent || song.albumId <= 0) {
@@ -141,19 +150,29 @@ fun NowPlayingScreen(
 
             Spacer(Modifier.weight(0.6f))
 
-            Box(
-                Modifier
-                    .fillMaxWidth(0.82f)
-                    .aspectRatio(1f)
-                    .shadow(32.dp, RoundedCornerShape(28.dp))
-                    .clip(RoundedCornerShape(28.dp)),
-            ) {
-                AsyncImage(
-                    model = song?.albumId?.takeIf { it > 0 }?.let { albumArtUri(it) },
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize(),
-                    contentScale = ContentScale.Crop,
+            if (showLyrics) {
+                LyricsPanel(
+                    lyrics = player.lyrics,
+                    positionMs = player.positionMs,
+                    modifier = Modifier
+                        .fillMaxWidth(0.82f)
+                        .aspectRatio(1f),
                 )
+            } else {
+                Box(
+                    Modifier
+                        .fillMaxWidth(0.82f)
+                        .aspectRatio(1f)
+                        .shadow(32.dp, RoundedCornerShape(28.dp))
+                        .clip(RoundedCornerShape(28.dp)),
+                ) {
+                    AsyncImage(
+                        model = song?.albumId?.takeIf { it > 0 }?.let { albumArtUri(it) },
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop,
+                    )
+                }
             }
 
             Spacer(Modifier.height(28.dp))
@@ -294,6 +313,13 @@ fun NowPlayingScreen(
                         tint = contentColor.copy(alpha = 0.8f),
                     )
                 }
+                IconButton(onClick = { showLyrics = !showLyrics }) {
+                    Icon(
+                        Icons.Rounded.Subtitles,
+                        contentDescription = stringResource(R.string.lyrics),
+                        tint = if (showLyrics) contentColor else contentColor.copy(alpha = 0.8f),
+                    )
+                }
                 IconButton(onClick = { showQueue = true }) {
                     Icon(
                         Icons.Rounded.QueueMusic,
@@ -312,6 +338,70 @@ fun NowPlayingScreen(
     }
     if (showEqualizer) {
         EqualizerSheet(onDismiss = { showEqualizer = false })
+    }
+}
+
+@Composable
+private fun LyricsPanel(
+    lyrics: Lyrics?,
+    positionMs: Long,
+    modifier: Modifier = Modifier,
+) {
+    val listState = rememberLazyListState()
+    val activeIndex = remember(lyrics, positionMs) {
+        if (lyrics?.synced == true) {
+            lyrics.lines.indexOfLast { it.timeMs <= positionMs }
+        } else {
+            -1
+        }
+    }
+    LaunchedEffect(activeIndex) {
+        if (activeIndex >= 0) listState.animateScrollToItem(activeIndex)
+    }
+
+    Box(
+        modifier
+            .shadow(32.dp, RoundedCornerShape(28.dp))
+            .clip(RoundedCornerShape(28.dp))
+            .background(Color.Black.copy(alpha = 0.28f)),
+    ) {
+        if (lyrics == null) {
+            Text(
+                text = stringResource(R.string.no_lyrics),
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color.White.copy(alpha = 0.7f),
+                textAlign = TextAlign.Center,
+                modifier = Modifier.align(Alignment.Center),
+            )
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                    horizontal = 24.dp,
+                    vertical = 120.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                itemsIndexed(lyrics.lines) { index, line ->
+                    Text(
+                        text = line.text,
+                        style = if (index == activeIndex) {
+                            MaterialTheme.typography.titleLarge
+                        } else {
+                            MaterialTheme.typography.bodyLarge
+                        },
+                        color = if (index == activeIndex) {
+                            Color.White
+                        } else {
+                            Color.White.copy(alpha = 0.45f)
+                        },
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
     }
 }
 
