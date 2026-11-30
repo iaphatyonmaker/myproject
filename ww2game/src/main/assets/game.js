@@ -223,6 +223,7 @@ function buildMission(idx) {
   hideOverlay();
   $('hud').style.display = 'flex';
   $('info').style.display = 'block';
+  layout();
   showHint('Toca una unidad propia para moverla y atacar.');
   addLog(`— Misión ${idx + 1}: ${M.name} —`);
   $('btnFin').disabled = false;
@@ -257,7 +258,9 @@ function moveCost(u, x, y) {
 
 function reachableTiles(u) {
   const mv = UT[u.type].mv + (u.gen && genInfo(u.side, u.gen).bonus === 'mov' ? genMoveBonus(genInfo(u.side, u.gen)) : 0);
-  const dist = {};
+  const stop = {}; // casillas donde puede terminar el movimiento
+  stop[u.y * mapW() + u.x] = 0;
+  const dist = {}; // coste de tránsito (se puede atravesar aliados)
   dist[u.y * mapW() + u.x] = 0;
   const q = [[u.x, u.y, 0]];
   while (q.length) {
@@ -268,7 +271,7 @@ function reachableTiles(u) {
       const nx = cx + dx, ny = cy + dy;
       if (nx < 0 || ny < 0 || nx >= mapW() || ny >= mapH()) continue;
       const occ = unitAt(nx, ny);
-      if (occ) continue;
+      if (occ && occ.side !== u.side) continue;
       const c = moveCost(u, nx, ny);
       if (c >= 99) continue;
       const nd = cd + c;
@@ -276,11 +279,12 @@ function reachableTiles(u) {
       const k = ny * mapW() + nx;
       if (dist[k] === undefined || nd < dist[k]) {
         dist[k] = nd;
+        if (!occ) stop[k] = nd;
         q.push([nx, ny, nd]);
       }
     }
   }
-  return dist; // incluye casilla de origen (0)
+  return stop; // incluye casilla de origen (0)
 }
 
 function distMapTo(tx, ty, moveKind) {
@@ -389,7 +393,7 @@ function missionWin() {
   const M = MISSIONS[G.mission];
   if (G.status !== 'playing') return false;
   if (M.win === 'rout') {
-    return alive('E').length === 0 && G.funds.E < 100;
+    return alive('E').length === 0;
   }
   if (M.win === 'survive') {
     return G.turn > M.turnLimit;
@@ -480,7 +484,8 @@ function runAI() {
       if (c.t === 'C' && c.owner === 'E' && !c.hq && !unitAt(x, y)) deploySpots.push({ x, y });
     }
   const menu = (G.hard || !M.aiFrugal) ? ['tank', 'art', 'inf', 'at', 'recon'] : ['inf', 'at'];
-  for (const spot of deploySpots) {
+  const maxDeploys = G.hard ? 2 : 1;
+  for (const spot of deploySpots.slice(0, maxDeploys)) {
     for (const type of menu) {
       if (aiFunds >= UT[type].cost) {
         acts.push({ kind: 'deploy', type, x: spot.x, y: spot.y });
@@ -526,15 +531,26 @@ function runAI() {
       const att = G.units.find(v => v.id === a.id);
       const def = G.units.find(v => v.id === a.target);
       if (att && def && att.hp > 0 && def.hp > 0) {
-        attack(att, def, !!a.indirect);
-        updateHud();
-        checkEnd();
-        if (G.status !== 'playing') { busy = false; return; }
+        const doAttack = () => {
+          if (def.hp > 0 && att.hp > 0 && inRange(att, def.x, def.y, att.moved)) {
+            attack(att, def, !!a.indirect);
+            updateHud();
+            checkEnd();
+            if (G.status !== 'playing') { busy = false; return; }
+          }
+          setTimeout(step, 380);
+        };
+        if ((a.x !== att.x || a.y !== att.y) && !unitAt(a.x, a.y)) {
+          addAnim(att, a.x, a.y, () => { att.x = a.x; att.y = a.y; att.moved = true; doAttack(); });
+        } else {
+          doAttack();
+        }
+        return;
       }
       setTimeout(step, 380);
     } else if (a.kind === 'move') {
       const u = G.units.find(v => v.id === a.id);
-      if (u && u.hp > 0) {
+      if (u && u.hp > 0 && !unitAt(a.x, a.y)) {
         addAnim(u, a.x, a.y, () => {
           u.x = a.x; u.y = a.y; u.moved = true;
           tryCapture(u);
