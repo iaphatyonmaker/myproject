@@ -33,10 +33,6 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     var pendingList by mutableStateOf<PendingList?>(null)
     var query by mutableStateOf("")
 
-    fun setQuery(value: String) {
-        query = value
-    }
-
     val filteredSongs: List<Song>
         get() {
             val q = query.trim()

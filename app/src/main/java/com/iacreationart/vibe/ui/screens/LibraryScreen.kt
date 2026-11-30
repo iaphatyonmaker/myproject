@@ -103,7 +103,7 @@ fun LibraryScreen(
                 actions = {
                     IconButton(onClick = {
                         searchActive = !searchActive
-                        if (!searchActive) library.setQuery("")
+                        if (!searchActive) library.query = ""
                     }) {
                         Icon(Icons.Rounded.Search, contentDescription = stringResource(R.string.search))
                     }
@@ -136,12 +136,12 @@ fun LibraryScreen(
             if (searchActive) {
                 OutlinedTextField(
                     value = library.query,
-                    onValueChange = { library.setQuery(it) },
+                    onValueChange = { library.query = it },
                     singleLine = true,
                     shape = RoundedCornerShape(24.dp),
                     leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                     trailingIcon = {
-                        IconButton(onClick = { library.setQuery("") }) {
+                        IconButton(onClick = { library.query = "" }) {
                             Icon(Icons.Rounded.Close, contentDescription = null)
                         }
                     },
