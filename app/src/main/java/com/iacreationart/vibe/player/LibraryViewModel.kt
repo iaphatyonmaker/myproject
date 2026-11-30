@@ -1,0 +1,114 @@
+package com.iacreationart.vibe.player
+
+import android.app.Application
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.iacreationart.vibe.data.Album
+import com.iacreationart.vibe.data.Artist
+import com.iacreationart.vibe.data.Folder
+import com.iacreationart.vibe.data.MediaRepository
+import com.iacreationart.vibe.data.Playlist
+import com.iacreationart.vibe.data.PlaylistStore
+import com.iacreationart.vibe.data.Song
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.UUID
+
+data class PendingList(val title: String, val songs: List<Song>)
+
+class LibraryViewModel(app: Application) : AndroidViewModel(app) {
+
+    private val playlistStore = PlaylistStore(app)
+
+    var songs by mutableStateOf<List<Song>>(emptyList())
+        private set
+    var playlists by mutableStateOf<List<Playlist>>(emptyList())
+        private set
+    var loading by mutableStateOf(false)
+        private set
+    var pendingList by mutableStateOf<PendingList?>(null)
+
+    fun refresh() {
+        if (loading) return
+        loading = true
+        viewModelScope.launch(Dispatchers.IO) {
+            val loaded = MediaRepository.loadSongs(getApplication())
+            withContext(Dispatchers.Main) {
+                songs = loaded
+                loading = false
+            }
+        }
+    }
+
+    fun loadPlaylists() {
+        playlists = playlistStore.load()
+    }
+
+    fun createPlaylist(name: String) {
+        if (name.isBlank()) return
+        playlists = playlists + Playlist(UUID.randomUUID().toString(), name.trim())
+        playlistStore.save(playlists)
+    }
+
+    fun addToPlaylist(playlistId: String, songId: Long) {
+        playlists = playlists.map { playlist ->
+            if (playlist.id == playlistId && songId !in playlist.songIds) {
+                playlist.copy(songIds = playlist.songIds + songId)
+            } else {
+                playlist
+            }
+        }
+        playlistStore.save(playlists)
+    }
+
+    fun deletePlaylist(playlistId: String) {
+        playlists = playlists.filterNot { it.id == playlistId }
+        playlistStore.save(playlists)
+    }
+
+    fun songsOfPlaylist(playlist: Playlist): List<Song> {
+        val byId = songs.associateBy { it.id }
+        return playlist.songIds.mapNotNull { byId[it] }
+    }
+
+    val albums: List<Album>
+        get() = songs
+            .groupBy { it.albumId }
+            .map { (albumId, list) ->
+                Album(
+                    id = albumId,
+                    name = list.first().album.ifBlank { "" },
+                    artist = list.first().artist,
+                    songs = list.sortedBy { it.track },
+                )
+            }
+            .sortedWith(compareBy({ it.name.lowercase() }))
+
+    val artists: List<Artist>
+        get() = songs
+            .groupBy { it.artistId }
+            .map { (artistId, list) ->
+                Artist(
+                    id = artistId,
+                    name = list.first().artist,
+                    songs = list.sortedBy { it.title.lowercase() },
+                )
+            }
+            .sortedWith(compareBy({ it.name.lowercase() }))
+
+    val folders: List<Folder>
+        get() = songs
+            .groupBy { it.folder }
+            .map { (path, list) ->
+                Folder(
+                    path = path,
+                    name = path.substringAfterLast('/', path),
+                    songs = list.sortedBy { it.title.lowercase() },
+                )
+            }
+            .sortedWith(compareBy({ it.name.lowercase() }))
+}

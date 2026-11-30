@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Vibe Music</string>
+    <string name="tab_songs">Canciones</string>
+    <string name="tab_albums">Álbumes</string>
+    <string name="tab_artists">Artistas</string>
+    <string name="tab_folders">Carpetas</string>
+    <string name="tab_playlists">Playlists</string>
+    <string name="permission_title">Acceso a tu música</string>
+    <string name="permission_body">Vibe Music necesita acceso a tus archivos de audio para encontrar tus canciones, álbumes y playlists. Tus datos nunca salen de tu dispositivo.</string>
+    <string name="permission_action">Conceder permiso</string>
+    <string name="empty_library">No se encontró música en tu dispositivo</string>
+    <string name="play_all">Reproducir todo (%1$d)</string>
+    <string name="add_to_playlist">Añadir a playlist</string>
+    <string name="new_playlist">Nueva playlist…</string>
+    <string name="create">Crear</string>
+    <string name="cancel">Cancelar</string>
+    <string name="delete">Eliminar</string>
+    <string name="playlist_name_hint">Nombre de la playlist</string>
+    <string name="now_playing">Reproduciendo</string>
+    <string name="queue">Cola</string>
+    <string name="equalizer">Ecualizador</string>
+    <string name="equalizer_unavailable">El ecualizador no está disponible en este dispositivo</string>
+    <string name="bass_boost">Refuerzo de graves</string>
+    <string name="virtualizer">Virtualizador</string>
+    <string name="settings">Ajustes</string>
+    <string name="theme">Tema</string>
+    <string name="theme_system">Sistema</string>
+    <string name="theme_light">Claro</string>
+    <string name="theme_dark">Oscuro</string>
+    <string name="dynamic_accent">Acento dinámico (portada)</string>
+    <string name="songs_count">%1$d canciones</string>
+    <string name="unknown_artist">Artista desconocido</string>
+    <string name="unknown_album">Álbum desconocido</string>
+    <string name="delete_playlist">Eliminar playlist</string>
+    <string name="shuffle">Aleatorio</string>
+    <string name="repeat">Repetir</string>
+    <string name="previous">Anterior</string>
+    <string name="next">Siguiente</string>
+    <string name="play_pause">Reproducir / Pausar</string>
+</resources>
