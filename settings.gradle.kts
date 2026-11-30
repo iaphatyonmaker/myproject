@@ -15,3 +15,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "VibeMusic"
 include(":app")
+include(":ww2game")
