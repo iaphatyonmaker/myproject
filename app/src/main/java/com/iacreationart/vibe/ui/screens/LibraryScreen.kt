@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Search
@@ -227,19 +228,14 @@ private fun SearchResults(
         if (albumMatches.isNotEmpty()) {
             item(key = "header-albums") { SectionHeader(stringResource(R.string.tab_albums)) }
             items(albumMatches, key = { "album-${it.id}" }) { album ->
+                val albumTitle = album.name.ifBlank { stringResource(R.string.unknown_album) }
+                val albumArtist = album.artist.ifBlank { stringResource(R.string.unknown_artist) }
                 ListItem(
-                    headlineContent = {
-                        Text(album.name.ifBlank { stringResource(R.string.unknown_album) })
-                    },
-                    supportingContent = {
-                        Text(album.artist.ifBlank { stringResource(R.string.unknown_artist) })
-                    },
-                    leadingContent = { Icon(Icons.Rounded.Album, contentDescription = null) },
+                    headlineContent = { Text(albumTitle) },
+                    supportingContent = { Text(albumArtist) },
+                    leadingContent = { Icon(Icons.Rounded.MusicNote, contentDescription = null) },
                     modifier = Modifier.clickable {
-                        library.pendingList = PendingList(
-                            title = album.name.ifBlank { stringResource(R.string.unknown_album) },
-                            songs = album.songs,
-                        )
+                        library.pendingList = PendingList(title = albumTitle, songs = album.songs)
                         onOpenList()
                     },
                 )
@@ -248,19 +244,15 @@ private fun SearchResults(
         if (artistMatches.isNotEmpty()) {
             item(key = "header-artists") { SectionHeader(stringResource(R.string.tab_artists)) }
             items(artistMatches, key = { "artist-${it.id}" }) { artist ->
+                val artistName = artist.name.ifBlank { stringResource(R.string.unknown_artist) }
                 ListItem(
-                    headlineContent = {
-                        Text(artist.name.ifBlank { stringResource(R.string.unknown_artist) })
-                    },
+                    headlineContent = { Text(artistName) },
                     supportingContent = {
                         Text(stringResource(R.string.songs_count, artist.songs.size))
                     },
                     leadingContent = { Icon(Icons.Rounded.Person, contentDescription = null) },
                     modifier = Modifier.clickable {
-                        library.pendingList = PendingList(
-                            title = artist.name.ifBlank { stringResource(R.string.unknown_artist) },
-                            songs = artist.songs,
-                        )
+                        library.pendingList = PendingList(title = artistName, songs = artist.songs)
                         onOpenList()
                     },
                 )
@@ -357,12 +349,14 @@ private fun AlbumsTab(
         modifier = Modifier.fillMaxSize(),
     ) {
         items(library.albums, key = { it.id }) { album ->
+            val albumTitle = album.name.ifBlank { stringResource(R.string.unknown_album) }
+            val albumArtist = album.artist.ifBlank { stringResource(R.string.unknown_artist) }
             Column(
                 Modifier
                     .clip(RoundedCornerShape(16.dp))
                     .clickable {
                         library.pendingList = PendingList(
-                            title = album.name.ifBlank { stringResource(R.string.unknown_album) },
+                            title = albumTitle,
                             songs = album.songs,
                         )
                         onOpenList()
@@ -377,13 +371,13 @@ private fun AlbumsTab(
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = album.name.ifBlank { stringResource(R.string.unknown_album) },
+                    text = albumTitle,
                     style = MaterialTheme.typography.bodyMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = album.artist.ifBlank { stringResource(R.string.unknown_artist) },
+                    text = albumArtist,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -405,8 +399,9 @@ private fun ArtistsTab(
     }
     LazyColumn(Modifier.fillMaxSize()) {
         items(library.artists, key = { it.id }) { artist ->
+            val artistName = artist.name.ifBlank { stringResource(R.string.unknown_artist) }
             ListItem(
-                headlineContent = { Text(artist.name.ifBlank { stringResource(R.string.unknown_artist) }) },
+                headlineContent = { Text(artistName) },
                 supportingContent = {
                     Text(stringResource(R.string.songs_count, artist.songs.size))
                 },
@@ -414,10 +409,7 @@ private fun ArtistsTab(
                     Icon(Icons.Rounded.Person, contentDescription = null)
                 },
                 modifier = Modifier.clickable {
-                    library.pendingList = PendingList(
-                        title = artist.name.ifBlank { stringResource(R.string.unknown_artist) },
-                        songs = artist.songs,
-                    )
+                    library.pendingList = PendingList(title = artistName, songs = artist.songs)
                     onOpenList()
                 },
             )
@@ -445,10 +437,7 @@ private fun FoldersTab(
                     Icon(Icons.Rounded.Folder, contentDescription = null)
                 },
                 modifier = Modifier.clickable {
-                    library.pendingList = PendingList(
-                        title = folder.name,
-                        songs = folder.songs,
-                    )
+                    library.pendingList = PendingList(title = folder.name, songs = folder.songs)
                     onOpenList()
                 },
             )
@@ -482,10 +471,7 @@ private fun PlaylistsTab(
                     }
                 },
                 modifier = Modifier.clickable {
-                    library.pendingList = PendingList(
-                        title = playlist.name,
-                        songs = playlistSongs,
-                    )
+                    library.pendingList = PendingList(title = playlist.name, songs = playlistSongs)
                     onOpenList()
                 },
             )

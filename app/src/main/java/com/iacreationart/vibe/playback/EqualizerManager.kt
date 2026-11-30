@@ -9,13 +9,10 @@ import androidx.compose.runtime.setValue
 
 object EqualizerState {
     var available by mutableStateOf(false)
-        private set
     var enabled by mutableStateOf(false)
     var bandDb by mutableStateOf(floatArrayOf())
     var minDb by mutableStateOf(-15f)
-        private set
     var maxDb by mutableStateOf(15f)
-        private set
     var bassPercent by mutableStateOf(0f)
     var virtualPercent by mutableStateOf(0f)
 }
