@@ -18,8 +18,13 @@ Este módulo convive con `:app` (Vibe Music) en el mismo repositorio.
   a cuerpo; veteranía ★ por bajas (+15% ataque, máx. 3).
 - **Economía**: cada ciudad propia aporta fondos por turno; despliega unidades en tu C.G. o
   ciudades propias.
-- **Comandantes**: al desplegar puedes asignar un general (+30% ataque, +20% defensa o
-  +1 movimiento).
+- **Comandantes**: tus tres generales están desbloqueados al **rango máximo** y se pueden
+  asignar libremente a cada unidad desplegada (+60% ataque, -40% daño recibido o +3
+  movimiento).
+- **Fondos ilimitados** para el jugador: despliega todas las unidades que quieras en tus
+  ciudades propias.
+- **Dificultad alta** (por defecto, conmutable en el menú): la IA gana el doble de fondos,
+  despliega tanques y artillería desde el primer turno y sus generales combaten a rango 2.
 - **Campaña de 5 misiones** con objetivos variados (exterminio, resistencia, captura de
   ciudades y de Cuartel General), IA enemiga que despliega refuerzos, autoguardado por
   turno y progresión desbloqueable.

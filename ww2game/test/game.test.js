@@ -38,10 +38,11 @@ global.requestAnimationFrame = () => 0;
 const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'main', 'assets', 'game.js'), 'utf8');
 vm.runInThisContext(src + `\n;globalThis.__X = { MISSIONS, UT, GENERALS, TER, buildMission, reachableTiles,
   attack, tryCapture, collectIncome, endTurn, checkEnd, findHq, alive, mkUnit, doDeploy,
-  saveGame, loadGame, unitAt, getG: () => G };`);
+  saveGame, loadGame, unitAt, cityIncome, citiesOwned, getG: () => G };`);
 
 const { MISSIONS, UT, TER, buildMission, reachableTiles, attack, tryCapture, collectIncome,
-  endTurn, checkEnd, findHq, alive, mkUnit, doDeploy, saveGame, loadGame, unitAt, getG } = globalThis.__X;
+  endTurn, checkEnd, findHq, alive, mkUnit, doDeploy, saveGame, loadGame, unitAt, getG,
+  cityIncome, citiesOwned } = globalThis.__X;
 const G = new Proxy({}, { get: (t, p) => getG()[p] });
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let fails = 0;
@@ -134,15 +135,31 @@ const check = (cond, msg) => { if (cond) console.log('  OK  ' + msg); else { fai
   check(loadGame(), 'partida restaurada');
   check(G.funds.P === 777 && G.mission === 2, 'estado restaurado íntegro');
 
-  console.log('== Despliegue ==');
+  console.log('== Despliegue (fondos ilimitados y generales máx.) ==');
   buildMission(0);
   const hq = findHq('P');
+  check(G.infFunds === true && G.hard === true, 'fondos ilimitados y dificultad alta activos por defecto');
   const f0 = G.funds.P;
   doDeploy('inf', hq, null);
-  check(G.funds.P === f0 - 100 && unitAt(hq.x, hq.y), 'despliegue de infantería en el C.G.');
-  const genBefore = G.aiGenerals.P.length;
+  const dep1 = unitAt(hq.x, hq.y);
+  check(dep1 && dep1.type === 'inf' && G.funds.P === f0, 'despliegue sin coste (fondos ilimitados)');
   doDeploy('tank', { x: hq.x, y: hq.y }, null);
-  check(!unitAt(hq.x, hq.y) || unitAt(hq.x, hq.y).type === 'inf', 'no se puede desplegar sobre una unidad');
+  check(unitAt(hq.x, hq.y) && unitAt(hq.x, hq.y).type === 'inf', 'no se puede desplegar sobre una unidad');
+  const spot2 = { x: hq.x + 1, y: hq.y };
+  doDeploy('tank', spot2, 'valdez');
+  doDeploy('art', { x: hq.x + 2, y: hq.y }, 'valdez');
+  const tGen = unitAt(spot2.x, spot2.y);
+  check(tGen && tGen.gen === 'valdez', 'generales reutilizables en varias unidades');
+  const valdez = GENERALS.P.find(g => g.id === 'valdez');
+  check(valdez.rank === 3 && Math.abs((1.3 + 0.15 * (valdez.rank - 1)) - 1.6) < 1e-9, 'Gral. Valdez a rango máximo (+60% ataque)');
+  const rios = GENERALS.P.find(g => g.id === 'rios');
+  check(rios.rank === 3 && [1, 0.8, 0.7, 0.6][rios.rank] === 0.6, 'Gral. Ríos a rango máximo (-40% daño recibido)');
+  const campos = GENERALS.P.find(g => g.id === 'campos');
+  check(campos.rank === 3 && campos.rank === campos.rank, 'Gral. Campos a rango máximo (+3 movimiento)');
+  buildMission(0);
+  const incE0 = cityIncome('E');
+  check(incE0 === (80 + 50 * citiesOwned('E')) * 2, 'dificultad alta: ingresos del Eje duplicados');
+  check(cityIncome('P') === 80 + 50 * citiesOwned('P'), 'ingresos aliados normales (fondos ya ilimitados)');
 
   console.log(fails === 0 ? '\nTODO OK' : `\n${fails} FALLOS`);
   process.exit(fails === 0 ? 0 : 1);

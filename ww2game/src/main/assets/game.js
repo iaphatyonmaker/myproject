@@ -28,18 +28,28 @@ const UT = {
            atk:{soft:2, hard:1},  desc:'Protege tu base. Da fondos y permite desplegar.' },
 };
 
+const MAX_RANK = 3;
 const GENERALS = {
   P: [
-    { id:'valdez',  name:'Gral. Valdez',  bonus:'atk', desc:'+30% ataque' },
-    { id:'rios',    name:'Gral. Ríos',    bonus:'def', desc:'+20% defensa' },
-    { id:'campos',  name:'Gral. Campos',  bonus:'mov', desc:'+1 movimiento' },
+    { id:'valdez',  name:'Gral. Valdez',  bonus:'atk', rank:MAX_RANK },
+    { id:'rios',    name:'Gral. Ríos',    bonus:'def', rank:MAX_RANK },
+    { id:'campos',  name:'Gral. Campos',  bonus:'mov', rank:MAX_RANK },
   ],
   E: [
-    { id:'kraus',   name:'Mariscal Kraus', bonus:'atk', desc:'+30% ataque' },
-    { id:'hoffner', name:'Gral. Hoffner',  bonus:'def', desc:'+20% defensa' },
+    { id:'kraus',   name:'Mariscal Kraus', bonus:'atk', rank:1 },
+    { id:'hoffner', name:'Gral. Hoffner',  bonus:'def', rank:1 },
   ],
 };
 const genInfo = (side, id) => (GENERALS[side] || []).find(g => g.id === id) || null;
+const genAtkMult = g => g ? 1.3 + 0.15 * (g.rank - 1) : 1;
+const genDefMult = g => g ? [1, 0.8, 0.7, 0.6][g.rank] : 1;
+const genMoveBonus = g => g ? g.rank : 0;
+const genDesc = g => {
+  if (!g) return '';
+  if (g.bonus === 'atk') return `+${Math.round((genAtkMult(g) - 1) * 100)}% ataque (rango ${g.rank})`;
+  if (g.bonus === 'def') return `-${Math.round((1 - genDefMult(g)) * 100)}% daño recibido (rango ${g.rank})`;
+  return `+${genMoveBonus(g)} movimiento (rango ${g.rank})`;
+};
 
 const SIDE_NAME = { P:'Aliados', E:'Eje' };
 const SIDE_COL  = { P:'#3b6fd4', E:'#b03a3a' };
@@ -152,6 +162,7 @@ let floats = [];              // números de daño flotantes
 let busy = false;             // bloquea input (IA ejecutando / animando)
 let muted = false;
 let lastSave = null;
+let hardMode = true;          // dificultad alta: IA con ingresos dobles y generales de rango 2
 
 const cv = document.getElementById('game');
 const ctx = cv.getContext('2d');
@@ -202,10 +213,11 @@ function buildMission(idx) {
   M.unitsE.forEach(u => units.push(mk(u[0], 'E', u[1], u[2])));
   G = {
     mission: idx, turn: 1, phase: 'P',
-    funds: { P: M.fundsP, E: M.fundsE },
+    funds: { P: M.fundsP, E: Math.round(M.fundsE * (hardMode ? 1.5 : 1)) },
+    infFunds: true,
+    hard: hardMode,
     map, units, status: 'playing',
     selected: null, reach: null, targets: null, deployTile: null,
-    aiGenerals: { P: GENERALS.P.slice(), E: GENERALS.E.slice() },
   };
   screen = 'battle';
   hideOverlay();
@@ -225,7 +237,7 @@ const unitAt = (x, y) => G.units.find(u => u.hp > 0 && u.x === x && u.y === y);
 const cityIncome = side => {
   let n = 0;
   for (const row of G.map) for (const c of row) if (c.t === 'C' && c.owner === side) n++;
-  return 80 + 50 * n;
+  return (80 + 50 * n) * (side === 'E' && G.hard ? 2 : 1);
 };
 const citiesOwned = side => {
   let n = 0;
@@ -233,7 +245,8 @@ const citiesOwned = side => {
   return n;
 };
 const alive = side => G.units.filter(u => u.side === side && u.hp > 0);
-const hasGen = side => G.aiGenerals[side].length > 0;
+const hasGen = side => GENERALS[side].length > 0;
+const genLeading = (side, gid) => alive(side).some(u => u.gen === gid);
 
 /* ============================== MOVIMIENTO ============================== */
 
@@ -243,7 +256,7 @@ function moveCost(u, x, y) {
 }
 
 function reachableTiles(u) {
-  const mv = UT[u.type].mv + (u.gen && genInfo(u.side, u.gen).bonus === 'mov' ? 1 : 0);
+  const mv = UT[u.type].mv + (u.gen && genInfo(u.side, u.gen).bonus === 'mov' ? genMoveBonus(genInfo(u.side, u.gen)) : 0);
   const dist = {};
   dist[u.y * mapW() + u.x] = 0;
   const q = [[u.x, u.y, 0]];
@@ -311,9 +324,9 @@ function calcDamage(att, def, defTile) {
   let base = spec.atk[UT[def.type].cls];
   base *= att.hp / att.maxHp;
   base *= 1 + 0.15 * att.stars;
-  if (att.gen && genInfo(att.side, att.gen).bonus === 'atk') base *= 1.3;
+  if (att.gen && genInfo(att.side, att.gen).bonus === 'atk') base *= genAtkMult(genInfo(att.side, att.gen));
   let mit = 1 - terAt(def.x, def.y).def / 100;
-  if (def.gen && genInfo(def.side, def.gen).bonus === 'def') mit *= 0.8;
+  if (def.gen && genInfo(def.side, def.gen).bonus === 'def') mit *= genDefMult(genInfo(def.side, def.gen));
   const dmg = Math.max(1, Math.round(base * mit * (0.9 + Math.random() * 0.2)));
   return Math.min(dmg, def.hp);
 }
@@ -396,8 +409,7 @@ function missionLose() {
   if (G.status !== 'playing') return false;
   const phq = findHq('P');
   if (phq && G.map[phq.y][phq.x].owner === 'E') return true;
-  if (alive('P').length === 0 && G.funds.P < 100 && M.win !== 'survive') return true;
-  if (M.win === 'survive' && alive('P').length === 0 && G.funds.P < 100) return true;
+  if (!G.infFunds && alive('P').length === 0 && G.funds.P < 100) return true;
   return false;
 }
 
@@ -467,7 +479,7 @@ function runAI() {
       const c = G.map[y][x];
       if (c.t === 'C' && c.owner === 'E' && !c.hq && !unitAt(x, y)) deploySpots.push({ x, y });
     }
-  const menu = M.aiFrugal ? ['inf', 'at'] : ['tank', 'inf', 'art', 'at', 'recon'];
+  const menu = (G.hard || !M.aiFrugal) ? ['tank', 'art', 'inf', 'at', 'recon'] : ['inf', 'at'];
   for (const spot of deploySpots) {
     for (const type of menu) {
       if (aiFunds >= UT[type].cost) {
@@ -503,7 +515,7 @@ function runAI() {
     const a = acts[i++];
     if (a.kind === 'deploy') {
       if (!unitAt(a.x, a.y) && G.funds.E >= UT[a.type].cost) {
-        const gen = hasGen('E') && (a.type === 'tank' || a.type === 'inf');
+        const gen = hasGen('E') && (a.type === 'tank' || a.type === 'art');
         const u = mkUnit(a.type, 'E', a.x, a.y, gen);
         G.funds.E -= UT[a.type].cost;
         addLog(`⚠️ El Eje despliega ${UT[a.type].name}${u.gen ? ' con ' + genInfo('E', u.gen).name : ''}.`);
@@ -546,7 +558,10 @@ function mkUnit(type, side, x, y, withGen) {
     id: 'u' + (mkUnit.n++), type, side, x, y, hp: UT[type].hp, maxHp: UT[type].hp,
     stars: 0, kills: 0, gen: null, moved: false, attacked: false,
   };
-  if (withGen && hasGen(side)) u.gen = G.aiGenerals[side].shift().id;
+  if (withGen && hasGen(side)) {
+    const free = GENERALS[side].find(g => !genLeading(side, g.id));
+    if (free) u.gen = free.id;
+  }
   G.units.push(u);
   return u;
 }
@@ -717,17 +732,15 @@ function waitUnit() {
 /* Despliegue del jugador */
 function openDeploy(x, y) {
   G.deployTile = { x, y };
-  const M = MISSIONS[G.mission];
   const types = ['inf', 'recon', 'at', 'art', 'tank'];
   let html = `<div class="panel"><h2>Desplegar unidad</h2>
-    <p class="sub">Fondos: <span class="cost">${G.funds.P}</span> — selecciona una unidad para (${x},${y}).</p>
+    <p class="sub">Fondos: <span class="cost">∞ ilimitados</span> — selecciona una unidad para (${x},${y}).</p>
     <div class="unitgrid">`;
   for (const t of types) {
     const s = UT[t];
-    const ok = G.funds.P >= s.cost;
-    html += `<button class="btn unit-btn" data-deploy="${t}" ${ok ? '' : 'disabled'}>
-      <span>${s.name} <span class="cost">$${s.cost}</span></span>
-      <small>HP ${s.hp} · Mov ${s.mv} · Atq ${s.atk.soft}/${s.atk.hard}${G.funds.P < s.cost ? ' — sin fondos' : ''}</small>
+    html += `<button class="btn unit-btn" data-deploy="${t}">
+      <span>${s.name}</span>
+      <small>HP ${s.hp} · Mov ${s.mv} · Atq ${s.atk.soft}/${s.atk.hard}</small>
     </button>`;
   }
   html += `</div><div class="menu"><button class="btn ghost" id="depClose">Cerrar</button></div></div>`;
@@ -736,24 +749,18 @@ function openDeploy(x, y) {
   document.querySelectorAll('[data-deploy]').forEach(b => {
     b.onclick = () => {
       const t = b.getAttribute('data-deploy');
-      if (G.funds.P < UT[t].cost) return;
       hideOverlay();
-      const gens = G.aiGenerals.P;
-      if (gens.length && (t === 'inf' || t === 'tank' || t === 'art')) {
-        chooseGeneral(t, G.deployTile);
-      } else {
-        doDeploy(t, G.deployTile, null);
-      }
+      chooseGeneral(t, G.deployTile);
     };
   });
 }
 
 function chooseGeneral(type, tile) {
-  const gens = G.aiGenerals.P;
+  const gens = GENERALS.P;
   let html = `<div class="panel"><h2>Asignar comandante</h2>
-    <p class="sub">Opcional: un comandante potencia la unidad para toda la partida.</p><div class="menu">`;
+    <p class="sub">Todos tus comandantes están desbloqueados al rango máximo. Elige quién lidera la unidad.</p><div class="menu">`;
   for (const g of gens) {
-    html += `<button class="btn" data-gen="${g.id}">${g.name} <small style="font-weight:400">(${g.desc})</small></button>`;
+    html += `<button class="btn" data-gen="${g.id}">${g.name} <small style="font-weight:400">(${genDesc(g)})</small></button>`;
   }
   html += `<button class="btn ghost" data-gen="">Sin comandante</button>
     <button class="btn ghost" id="genCancel">Cancelar</button></div></div>`;
@@ -769,13 +776,9 @@ function chooseGeneral(type, tile) {
 }
 
 function doDeploy(type, tile, genId) {
-  if (!tile || unitAt(tile.x, tile.y) || G.funds.P < UT[type].cost) return;
+  if (!tile || unitAt(tile.x, tile.y)) return;
   const u = mkUnit(type, 'P', tile.x, tile.y, false);
-  if (genId) {
-    const idx = G.aiGenerals.P.findIndex(g => g.id === genId);
-    if (idx >= 0) u.gen = G.aiGenerals.P.splice(idx, 1)[0].id;
-  }
-  G.funds.P -= UT[type].cost;
+  if (genId && GENERALS.P.some(g => g.id === genId)) u.gen = genId;
   addLog(`Despliegue aliado: ${UT[type].name}${u.gen ? ' con ' + genInfo('P', u.gen).name : ''}.`);
   sfx.move();
   G.deployTile = null;
@@ -835,8 +838,8 @@ function updateHud() {
   if (!G) return;
   const lim = MISSIONS[G.mission].turnLimit;
   $('hudTurno').textContent = lim ? `T${G.turn}/${lim}` : 'T' + G.turn;
-  $('hudFondos').textContent = G.funds.P;
-  $('hudIngresos').textContent = cityIncome('P');
+  $('hudFondos').textContent = G.infFunds ? '∞' : G.funds.P;
+  $('hudIngresos').textContent = G.infFunds ? '∞' : cityIncome('P');
   $('hudCiudades').textContent = citiesOwned('P') + '/' + totalCities();
   $('hudMision').textContent = `M${G.mission + 1} ${MISSIONS[G.mission].name}`;
 }
@@ -1166,11 +1169,17 @@ function showMainMenu() {
       ${cont}
       <button class="btn" id="mCampaign">🎖️ Campaña</button>
       <button class="btn ghost" id="mHelp">📖 Cómo jugar</button>
+      <button class="btn ghost" id="mHard">⚔️ Dificultad: ${hardMode ? 'ALTA' : 'Normal'}</button>
       <button class="btn ghost" id="mMute">🔊 Sonido: ${muted ? 'OFF' : 'ON'}</button>
     </div></div>`);
   if (lastSave) $('mContinue').onclick = loadGame;
   $('mCampaign').onclick = showMissionSelect;
   $('mHelp').onclick = showHelp;
+  $('mHard').onclick = () => {
+    hardMode = !hardMode;
+    try { localStorage.setItem('wfp_hard', hardMode ? '1' : '0'); } catch (e) {}
+    showMainMenu();
+  };
   $('mMute').onclick = () => { muted = !muted; showMainMenu(); };
 }
 
@@ -1203,7 +1212,9 @@ function showHelp() {
       <tr><td>Capturar</td><td>La infantería captura ciudades (y Cuarteles Generales) terminando el movimiento sobre ellas.</td></tr>
       <tr><td>Economía</td><td>Cada ciudad propia da fondos por turno. Toca una ciudad propia vacía para desplegar unidades.</td></tr>
       <tr><td>Veteranía</td><td>Cada baja conseguida da ★ (+15% de ataque, máx. 3).</td></tr>
-      <tr><td>Comandantes</td><td>Al desplegar puedes asignar un comandante: +ataque, +defensa o +movimiento.</td></tr>
+      <tr><td>Comandantes</td><td>Tus tres generales están desbloqueados al rango máximo y puedes asignarlos libremente al desplegar: hasta +60% ataque, -40% daño recibido o +3 movimiento.</td></tr>
+    <tr><td>Recursos</td><td>Tus fondos son ilimitados: despliega todas las unidades que quieras en tus ciudades. El Eje, en cambio, gana el doble de ingresos en dificultad alta.</td></tr>
+    <tr><td>Dificultad alta</td><td>La IA recibe el doble de fondos, despliega unidades pesadas (tanques y artillería) desde el primer momento y sus generales combaten a rango 2.</td></tr>
     </table>
     <div class="menu"><button class="btn" id="hBack">Volver</button></div></div>`);
   $('hBack').onclick = screen === 'battle' ? () => hideOverlay() : showMainMenu;
@@ -1282,6 +1293,7 @@ function loadGame() {
 
 function boot() {
   try { unlocked = parseInt(localStorage.getItem('wfp_unlocked') || '1', 10) || 1; } catch (e) {}
+  try { hardMode = (localStorage.getItem('wfp_hard') || '1') === '1'; } catch (e) {}
   try { lastSave = localStorage.getItem('wfp_save') ? true : null; } catch (e) {}
   resize();
   showMainMenu();
