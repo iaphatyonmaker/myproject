@@ -1,5 +1,7 @@
 # Vibe Music 🎵
 
+> **Nuevo módulo:** ⚔️ **Frente de Guerra 1942** — juego de estrategia por turnos WW2 (mecánicas estilo *Glory of Generals*), en el módulo [`ww2game/`](ww2game/). APK precompilada en `apk/FrenteDeGuerra1942-debug.apk`.
+
 Reproductor de música para Android inspirado en Poweramp, con diseño moderno (Material 3 + Jetpack Compose), tema claro/oscuro y acento dinámico basado en la portada del álbum.
 
 ## Características
