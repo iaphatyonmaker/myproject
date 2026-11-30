@@ -20,6 +20,9 @@
     <string name="now_playing">Now playing</string>
     <string name="queue">Queue</string>
     <string name="lyrics">Lyrics</string>
+    <string name="search">Search</string>
+    <string name="search_hint">Songs, albums, artists…</string>
+    <string name="search_no_results">No results</string>
     <string name="no_lyrics">No lyrics available for this song</string>
     <string name="equalizer">Equalizer</string>
     <string name="equalizer_unavailable">The equalizer is not available on this device</string>

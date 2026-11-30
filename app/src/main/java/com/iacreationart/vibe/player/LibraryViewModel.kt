@@ -31,6 +31,22 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     var loading by mutableStateOf(false)
         private set
     var pendingList by mutableStateOf<PendingList?>(null)
+    var query by mutableStateOf("")
+
+    fun setQuery(value: String) {
+        query = value
+    }
+
+    val filteredSongs: List<Song>
+        get() {
+            val q = query.trim()
+            if (q.isEmpty()) return songs
+            return songs.filter {
+                it.title.contains(q, ignoreCase = true) ||
+                    it.artist.contains(q, ignoreCase = true) ||
+                    it.album.contains(q, ignoreCase = true)
+            }
+        }
 
     fun refresh() {
         if (loading) return

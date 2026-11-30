@@ -20,6 +20,9 @@
     <string name="now_playing">Reproduciendo</string>
     <string name="queue">Cola</string>
     <string name="lyrics">Letras</string>
+    <string name="search">Buscar</string>
+    <string name="search_hint">Canciones, álbumes, artistas…</string>
+    <string name="search_no_results">Sin resultados</string>
     <string name="no_lyrics">Sin letras disponibles para esta canción</string>
     <string name="equalizer">Ecualizador</string>
     <string name="equalizer_unavailable">El ecualizador no está disponible en este dispositivo</string>

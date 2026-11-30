@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -22,6 +23,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
@@ -50,6 +52,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -77,6 +80,7 @@ fun LibraryScreen(
     var showSettings by remember { mutableStateOf(false) }
     var songForSheet by remember { mutableStateOf<Song?>(null) }
     var showCreateDialog by remember { mutableStateOf(false) }
+    var searchActive by rememberSaveable { mutableStateOf(false) }
 
     val tabs = listOf(
         stringResource(R.string.tab_songs),
@@ -96,6 +100,12 @@ fun LibraryScreen(
                     )
                 },
                 actions = {
+                    IconButton(onClick = {
+                        searchActive = !searchActive
+                        if (!searchActive) library.setQuery("")
+                    }) {
+                        Icon(Icons.Rounded.Search, contentDescription = stringResource(R.string.search))
+                    }
                     IconButton(onClick = { showSettings = true }) {
                         Icon(Icons.Rounded.Settings, contentDescription = stringResource(R.string.settings))
                     }
@@ -110,7 +120,7 @@ fun LibraryScreen(
             )
         },
         floatingActionButton = {
-            if (tab == 4) {
+            if (tab == 4 && !searchActive) {
                 FloatingActionButton(onClick = { showCreateDialog = true }) {
                     Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.new_playlist))
                 }
@@ -122,21 +132,45 @@ fun LibraryScreen(
                 .fillMaxSize()
                 .padding(padding),
         ) {
-            TabRow(selectedTabIndex = tab) {
-                tabs.forEachIndexed { index, title ->
-                    Tab(
-                        selected = tab == index,
-                        onClick = { tab = index },
-                        text = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                    )
-                }
+            if (searchActive) {
+                OutlinedTextField(
+                    value = library.query,
+                    onValueChange = { library.setQuery(it) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(24.dp),
+                    leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                    trailingIcon = {
+                        IconButton(onClick = { library.setQuery("") }) {
+                            Icon(Icons.Rounded.Close, contentDescription = null)
+                        }
+                    },
+                    placeholder = { Text(stringResource(R.string.search_hint)) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                )
             }
-            when (tab) {
-                0 -> SongsTab(library, player, onMore = { songForSheet = it })
-                1 -> AlbumsTab(library, onOpenList = onOpenList)
-                2 -> ArtistsTab(library, onOpenList = onOpenList)
-                3 -> FoldersTab(library, onOpenList = onOpenList)
-                4 -> PlaylistsTab(library, onOpenList = onOpenList)
+            if (library.query.isNotBlank()) {
+                SearchResults(library = library, onOpenList = onOpenList, player = player)
+            } else {
+                if (!searchActive) {
+                    TabRow(selectedTabIndex = tab) {
+                        tabs.forEachIndexed { index, title ->
+                            Tab(
+                                selected = tab == index,
+                                onClick = { tab = index },
+                                text = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            )
+                        }
+                    }
+                }
+                when (tab) {
+                    0 -> SongsTab(library, player, onMore = { songForSheet = it })
+                    1 -> AlbumsTab(library, onOpenList = onOpenList)
+                    2 -> ArtistsTab(library, onOpenList = onOpenList)
+                    3 -> FoldersTab(library, onOpenList = onOpenList)
+                    4 -> PlaylistsTab(library, onOpenList = onOpenList)
+                }
             }
         }
     }
@@ -162,6 +196,87 @@ fun LibraryScreen(
             },
         )
     }
+}
+
+@Composable
+private fun SearchResults(
+    library: LibraryViewModel,
+    player: PlayerViewModel,
+    onOpenList: () -> Unit,
+) {
+    val q = library.query.trim()
+    val songMatches = library.filteredSongs
+    val albumMatches = library.albums.filter { it.name.contains(q, ignoreCase = true) }
+    val artistMatches = library.artists.filter { it.name.contains(q, ignoreCase = true) }
+
+    if (songMatches.isEmpty() && albumMatches.isEmpty() && artistMatches.isEmpty()) {
+        EmptyState(stringResource(R.string.search_no_results), Modifier.fillMaxSize())
+        return
+    }
+
+    LazyColumn(Modifier.fillMaxSize()) {
+        if (songMatches.isNotEmpty()) {
+            item(key = "header-songs") { SectionHeader(stringResource(R.string.tab_songs)) }
+            itemsIndexed(songMatches, key = { _, song -> "song-${song.id}" }) { index, song ->
+                SongRow(
+                    song = song,
+                    onClick = { player.play(songMatches, index) },
+                )
+            }
+        }
+        if (albumMatches.isNotEmpty()) {
+            item(key = "header-albums") { SectionHeader(stringResource(R.string.tab_albums)) }
+            items(albumMatches, key = { "album-${it.id}" }) { album ->
+                ListItem(
+                    headlineContent = {
+                        Text(album.name.ifBlank { stringResource(R.string.unknown_album) })
+                    },
+                    supportingContent = {
+                        Text(album.artist.ifBlank { stringResource(R.string.unknown_artist) })
+                    },
+                    leadingContent = { Icon(Icons.Rounded.Album, contentDescription = null) },
+                    modifier = Modifier.clickable {
+                        library.pendingList = PendingList(
+                            title = album.name.ifBlank { stringResource(R.string.unknown_album) },
+                            songs = album.songs,
+                        )
+                        onOpenList()
+                    },
+                )
+            }
+        }
+        if (artistMatches.isNotEmpty()) {
+            item(key = "header-artists") { SectionHeader(stringResource(R.string.tab_artists)) }
+            items(artistMatches, key = { "artist-${it.id}" }) { artist ->
+                ListItem(
+                    headlineContent = {
+                        Text(artist.name.ifBlank { stringResource(R.string.unknown_artist) })
+                    },
+                    supportingContent = {
+                        Text(stringResource(R.string.songs_count, artist.songs.size))
+                    },
+                    leadingContent = { Icon(Icons.Rounded.Person, contentDescription = null) },
+                    modifier = Modifier.clickable {
+                        library.pendingList = PendingList(
+                            title = artist.name.ifBlank { stringResource(R.string.unknown_artist) },
+                            songs = artist.songs,
+                        )
+                        onOpenList()
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionHeader(title: String) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.titleSmall,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+    )
 }
 
 @Composable
