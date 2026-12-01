@@ -104,12 +104,12 @@ class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
         return inputAudioFormat
     }
 
-    override fun queueInput(inputBuffer: ByteBuffer): ByteBuffer {
+    override fun queueInput(inputBuffer: ByteBuffer) {
         val remaining = inputBuffer.remaining()
         val outputBuffer = replaceOutputBuffer(remaining)
         if (!active || sampleRate <= 0 || channelCount <= 0) {
             outputBuffer.put(inputBuffer)
-            return outputBuffer
+            return
         }
         if (inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) {
             val inFloats = inputBuffer.order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
@@ -137,7 +137,6 @@ class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
             }
         }
         inputBuffer.position(inputBuffer.limit())
-        return outputBuffer
     }
 
     private fun processSample(x: Float, channel: Int): Float {
