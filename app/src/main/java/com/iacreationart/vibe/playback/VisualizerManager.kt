@@ -46,7 +46,7 @@ class VisualizerManager private constructor() {
         val rate = runCatching { Visualizer.getMaxCaptureRate() / 2 }
             .getOrElse { 10_000 }
         try {
-            viz.captureRate = rate
+            viz.setCaptureRate(rate)
             viz.setDataCaptureListener(
                 object : Visualizer.OnDataCaptureListener {
                     override fun onWaveFormDataCapture(
