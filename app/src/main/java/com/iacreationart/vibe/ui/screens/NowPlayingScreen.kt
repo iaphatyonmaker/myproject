@@ -95,8 +95,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.MutableOffset
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -316,7 +316,6 @@ fun NowPlayingScreen(
                     val ringPath = remember { Path() }
                     val progressPath = remember { Path() }
                     val pathMeasure = remember { PathMeasure() }
-                    val head = remember { MutableOffset(0f, 0f) }
                     Box(
                         Modifier
                             .fillMaxWidth(0.97f)
@@ -366,17 +365,17 @@ fun NowPlayingScreen(
                                             style = Stroke(width = stroke),
                                         )
                                     }
-                                    if (pathMeasure.getPosition(stop, head)) {
-                                        val headCenter = Offset(head.x, head.y)
+                                    val head = pathMeasure.getPosition(stop)
+                                    if (head.isSpecified) {
                                         drawCircle(
                                             color = VividYellow.copy(alpha = 0.25f),
                                             radius = stroke * 3f,
-                                            center = headCenter,
+                                            center = head,
                                         )
                                         drawCircle(
                                             color = VividYellow,
                                             radius = stroke * 1.4f,
-                                            center = headCenter,
+                                            center = head,
                                         )
                                     }
                                 }
