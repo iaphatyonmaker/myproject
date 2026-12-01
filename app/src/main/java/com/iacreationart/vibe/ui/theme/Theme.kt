@@ -10,6 +10,8 @@ import androidx.compose.ui.graphics.Color
 val NeonViolet = Color(0xFF7C4DFF)
 val NeonCyan = Color(0xFF00E5FF)
 val NeonPink = Color(0xFFFF4D9D)
+val RoyalBlue = Color(0xFF2A5CFF)
+val VividYellow = Color(0xFFFFD500)
 val DeepBlack = Color(0xFF0B0B0F)
 val SurfaceDark = Color(0xFF16161C)
 val SurfaceDarkElevated = Color(0xFF1F1F27)
@@ -18,13 +20,13 @@ val SurfaceLight = Color(0xFFFFFFFF)
 val InkDark = Color(0xFF1B1B22)
 
 private val DarkColors = darkColorScheme(
-    primary = NeonViolet,
+    primary = RoyalBlue,
     onPrimary = Color.White,
-    primaryContainer = Color(0xFF4A2FB8),
-    onPrimaryContainer = Color(0xFFE7DEFF),
-    secondary = NeonCyan,
-    onSecondary = Color(0xFF00323A),
-    tertiary = NeonPink,
+    primaryContainer = Color(0xFF1030B8),
+    onPrimaryContainer = Color(0xFFDEE4FF),
+    secondary = VividYellow,
+    onSecondary = Color(0xFF332B00),
+    tertiary = NeonCyan,
     background = DeepBlack,
     onBackground = Color(0xFFECECF1),
     surface = DeepBlack,
@@ -35,13 +37,13 @@ private val DarkColors = darkColorScheme(
 )
 
 private val LightColors = lightColorScheme(
-    primary = Color(0xFF6A3DE8),
+    primary = Color(0xFF1E45E0),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFE7DEFF),
-    onPrimaryContainer = Color(0xFF25005B),
-    secondary = Color(0xFF008C9E),
+    primaryContainer = Color(0xFFDEE4FF),
+    onPrimaryContainer = Color(0xFF001159),
+    secondary = Color(0xFFB58F00),
     onSecondary = Color.White,
-    tertiary = Color(0xFFC81E6E),
+    tertiary = Color(0xFF008C9E),
     background = CloudWhite,
     onBackground = InkDark,
     surface = SurfaceLight,

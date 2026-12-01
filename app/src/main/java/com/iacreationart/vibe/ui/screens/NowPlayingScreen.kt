@@ -5,7 +5,6 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -40,6 +39,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -79,6 +79,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
@@ -97,13 +98,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.media3.common.Player
-import androidx.palette.graphics.Palette
 import coil.compose.AsyncImage
-import coil.imageLoader
-import coil.request.ImageRequest
-import coil.request.SuccessResult
 import com.iacreationart.vibe.R
-import com.iacreationart.vibe.ThemeState
 import com.iacreationart.vibe.data.Lyrics
 import com.iacreationart.vibe.data.albumArtUri
 import com.iacreationart.vibe.playback.AudioSessionState
@@ -113,7 +109,8 @@ import com.iacreationart.vibe.playback.VisualizerManager
 import com.iacreationart.vibe.playback.VisualizerState
 import com.iacreationart.vibe.player.PlayerViewModel
 import com.iacreationart.vibe.ui.components.formatDuration
-import com.iacreationart.vibe.ui.theme.NeonViolet
+import com.iacreationart.vibe.ui.theme.RoyalBlue
+import com.iacreationart.vibe.ui.theme.VividYellow
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.PI
@@ -127,52 +124,44 @@ fun NowPlayingScreen(
     onBack: () -> Unit,
 ) {
     val song = player.currentSong
-    val context = LocalContext.current
-    var accent by remember { mutableStateOf<Color?>(null) }
     var panel by remember { mutableStateOf(PlayerPanel.QUEUE) }
 
     LaunchedEffect(song) {
         if (song != null) player.loadLyrics(song)
     }
 
-    LaunchedEffect(song?.albumId) {
-        if (song == null || !ThemeState.dynamicAccent || song.albumId <= 0) {
-            accent = null
-            return@LaunchedEffect
-        }
-        runCatching {
-            val request = ImageRequest.Builder(context)
-                .data(albumArtUri(song.albumId))
-                .allowHardware(false)
-                .build()
-            val drawable = (context.imageLoader.execute(request) as? SuccessResult)?.drawable
-            val bitmap = drawable?.let { d ->
-                if (d is android.graphics.drawable.BitmapDrawable) d.bitmap else null
-            } ?: return@LaunchedEffect
-            val palette = Palette.from(bitmap).generate()
-            accent = Color(palette.getDominantColor(NeonViolet.hashCode()))
-        }
-    }
-
-    val animatedAccent by animateColorAsState(
-        targetValue = accent ?: NeonViolet,
-        animationSpec = tween(600),
-        label = "accent",
-    )
     val baseColor = MaterialTheme.colorScheme.background
-    val topColor = if (accent != null) {
-        lerp(animatedAccent, Color.Black, 0.55f)
-    } else {
-        MaterialTheme.colorScheme.surfaceVariant
-    }
+    val accentColor = RoyalBlue
+    val highlightColor = VividYellow
     val contentColor = Color.White
-    val accentColor = animatedAccent
 
     Box(
         Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(colors = listOf(topColor, baseColor))),
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(lerp(RoyalBlue, Color.Black, 0.72f), baseColor),
+                ),
+            ),
     ) {
+        AsyncImage(
+            model = song?.albumId?.takeIf { it > 0 }?.let { albumArtUri(it) },
+            contentDescription = null,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = 1.35f
+                    scaleY = 1.35f
+                }
+                .blur(56.dp),
+            contentScale = ContentScale.Crop,
+            alpha = 0.85f,
+        )
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.6f)),
+        )
         Column(
             Modifier
                 .fillMaxSize()
@@ -293,7 +282,7 @@ fun NowPlayingScreen(
                 ) { _ ->
                     Box(
                         Modifier
-                            .fillMaxWidth(0.86f)
+                            .fillMaxWidth(0.97f)
                             .aspectRatio(1f)
                             .graphicsLayer {
                                 translationX = dragX.value
@@ -301,8 +290,8 @@ fun NowPlayingScreen(
                                 val drift = (kotlin.math.abs(dragX.value) + dragY.value) / 500f
                                 alpha = 1f - drift.coerceIn(0f, 0.55f)
                             }
-                            .shadow(28.dp, RoundedCornerShape(24.dp))
-                            .clip(RoundedCornerShape(24.dp))
+                            .shadow(32.dp, RoundedCornerShape(36.dp))
+                            .clip(RoundedCornerShape(36.dp))
                             .background(MaterialTheme.colorScheme.surfaceVariant),
                     ) {
                         AsyncImage(
@@ -310,6 +299,20 @@ fun NowPlayingScreen(
                             contentDescription = null,
                             modifier = Modifier.fillMaxSize(),
                             contentScale = ContentScale.Crop,
+                        )
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.radialGradient(
+                                        colorStops = arrayOf(
+                                            0f to Color.Transparent,
+                                            0.62f to Color.Transparent,
+                                            0.86f to Color.Black.copy(alpha = 0.18f),
+                                            1f to baseColor,
+                                        ),
+                                    ),
+                                ),
                         )
                     }
                 }
@@ -357,16 +360,10 @@ fun NowPlayingScreen(
                 player = player,
                 contentColor = contentColor,
                 accentColor = accentColor,
+                highlightColor = highlightColor,
             )
 
             Spacer(Modifier.height(6.dp))
-
-            PanelTabs(
-                selected = panel,
-                onSelect = { panel = it },
-                accentColor = accentColor,
-                contentColor = contentColor,
-            )
 
             val showBottomPanel = panel != PlayerPanel.LYRICS
             val panelHeight by animateDpAsState(
@@ -384,10 +381,23 @@ fun NowPlayingScreen(
                         panel = panel,
                         player = player,
                         accentColor = accentColor,
+                        highlightColor = highlightColor,
                         contentColor = contentColor,
                     )
                 }
             }
+
+            Spacer(Modifier.height(4.dp))
+
+            PanelTabs(
+                selected = panel,
+                onSelect = { panel = it },
+                accentColor = accentColor,
+                highlightColor = highlightColor,
+                contentColor = contentColor,
+            )
+
+            Spacer(Modifier.navigationBarsPadding())
         }
     }
 }
@@ -421,7 +431,7 @@ private fun SeekBar(
             userSeeking = false
         },
         colors = SliderDefaults.colors(
-            thumbColor = accentColor,
+            thumbColor = VividYellow,
             activeTrackColor = accentColor,
             inactiveTrackColor = contentColor.copy(alpha = 0.25f),
         ),
@@ -448,6 +458,7 @@ private fun TransportRow(
     player: PlayerViewModel,
     contentColor: Color,
     accentColor: Color,
+    highlightColor: Color,
 ) {
     Row(
         Modifier.fillMaxWidth(),
@@ -458,7 +469,7 @@ private fun TransportRow(
             Icon(
                 Icons.Rounded.Shuffle,
                 contentDescription = stringResource(R.string.shuffle),
-                tint = if (player.shuffleEnabled) accentColor else contentColor.copy(alpha = 0.45f),
+                tint = if (player.shuffleEnabled) highlightColor else contentColor.copy(alpha = 0.45f),
             )
         }
         IconButton(onClick = { player.previous() }) {
@@ -481,12 +492,12 @@ private fun TransportRow(
                 onClick = { player.toggle() },
                 modifier = Modifier
                     .size(72.dp)
-                    .background(accentColor.copy(alpha = 0.22f), RoundedCornerShape(50)),
+                    .background(accentColor, RoundedCornerShape(50)),
             ) {
                 Icon(
                     imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = stringResource(R.string.play_pause),
-                    tint = contentColor,
+                    tint = Color.White,
                     modifier = Modifier.size(42.dp),
                 )
             }
@@ -510,7 +521,7 @@ private fun TransportRow(
                 tint = if (player.repeatMode == Player.REPEAT_MODE_OFF) {
                     contentColor.copy(alpha = 0.45f)
                 } else {
-                    accentColor
+                    highlightColor
                 },
             )
         }
@@ -522,6 +533,7 @@ private fun PanelTabs(
     selected: PlayerPanel,
     onSelect: (PlayerPanel) -> Unit,
     accentColor: Color,
+    highlightColor: Color,
     contentColor: Color,
 ) {
     val tabs = listOf(
@@ -553,8 +565,8 @@ private fun PanelTabs(
                         PlayerPanel.VISUALS -> Icons.Rounded.BarChart
                     },
                     contentDescription = label,
-                    tint = if (active) accentColor else contentColor.copy(alpha = 0.55f),
-                    modifier = Modifier.size(22.dp),
+                    tint = if (active) highlightColor else contentColor.copy(alpha = 0.5f),
+                    modifier = Modifier.size(24.dp),
                 )
                 Text(
                     text = label,
@@ -571,6 +583,7 @@ private fun PanelHost(
     panel: PlayerPanel,
     player: PlayerViewModel,
     accentColor: Color,
+    highlightColor: Color,
     contentColor: Color,
 ) {
     AnimatedContent(
@@ -589,10 +602,10 @@ private fun PanelHost(
             .height(215.dp),
     ) { target ->
         when (target) {
-            PlayerPanel.QUEUE -> QueuePanel(player, contentColor, accentColor)
+            PlayerPanel.QUEUE -> QueuePanel(player, contentColor, accentColor, highlightColor)
             PlayerPanel.LYRICS -> Unit
             PlayerPanel.EQ -> EqualizerPanel(contentColor)
-            PlayerPanel.VISUALS -> VisualsPanel(accentColor, contentColor)
+            PlayerPanel.VISUALS -> VisualsPanel(accentColor, highlightColor, contentColor)
         }
     }
 }
@@ -602,6 +615,7 @@ private fun QueuePanel(
     player: PlayerViewModel,
     contentColor: Color,
     accentColor: Color,
+    highlightColor: Color,
 ) {
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -614,7 +628,7 @@ private fun QueuePanel(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
                     .clickable { player.playAtIndex(index) }
-                    .background(if (isCurrent) accentColor.copy(alpha = 0.16f) else Color.Transparent)
+                    .background(if (isCurrent) accentColor.copy(alpha = 0.2f) else Color.Transparent)
                     .padding(horizontal = 12.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -628,7 +642,7 @@ private fun QueuePanel(
                     Text(
                         text = song.title,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = if (isCurrent) accentColor else contentColor,
+                        color = if (isCurrent) highlightColor else contentColor,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -644,7 +658,7 @@ private fun QueuePanel(
                     Icon(
                         Icons.Rounded.GraphicEq,
                         contentDescription = null,
-                        tint = accentColor,
+                        tint = highlightColor,
                         modifier = Modifier.size(16.dp),
                     )
                 }
@@ -839,6 +853,7 @@ private fun EqualizerPanel(contentColor: Color) {
 @Composable
 private fun VisualsPanel(
     accentColor: Color,
+    highlightColor: Color,
     contentColor: Color,
 ) {
     val context = LocalContext.current
@@ -887,6 +902,7 @@ private fun VisualsPanel(
     SpectrumCanvas(
         isPlaying = true,
         accentColor = accentColor,
+        highlightColor = highlightColor,
         modifier = Modifier.fillMaxSize(),
     )
 }
@@ -895,6 +911,7 @@ private fun VisualsPanel(
 private fun SpectrumCanvas(
     isPlaying: Boolean,
     accentColor: Color,
+    highlightColor: Color,
     modifier: Modifier = Modifier,
 ) {
     val idleTransition = rememberInfiniteTransition(label = "idle")
@@ -904,15 +921,13 @@ private fun SpectrumCanvas(
         animationSpec = infiniteRepeatable(tween(3200, easing = LinearEasing), RepeatMode.Restart),
         label = "idlePhase",
     )
-    val barColor = Color.White.copy(alpha = 0.85f)
-
     Canvas(modifier) {
         val bars = VisualizerState.BAR_COUNT
         val magnitudes = VisualizerState.magnitudes
         val gap = 2.dp.toPx()
         val barWidth = (size.width - gap * (bars - 1)) / bars
         val brush = Brush.verticalGradient(
-            colors = listOf(accentColor, barColor),
+            colors = listOf(highlightColor, accentColor),
             startY = 0f,
             endY = size.height,
         )
