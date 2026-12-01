@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.MusicNote
@@ -84,11 +85,11 @@ fun LibraryScreen(
     var searchActive by rememberSaveable { mutableStateOf(false) }
 
     val tabs = listOf(
-        stringResource(R.string.tab_songs),
-        stringResource(R.string.tab_albums),
-        stringResource(R.string.tab_artists),
-        stringResource(R.string.tab_folders),
-        stringResource(R.string.tab_playlists),
+        Icons.Rounded.MusicNote to stringResource(R.string.tab_songs),
+        Icons.Rounded.Album to stringResource(R.string.tab_albums),
+        Icons.Rounded.Person to stringResource(R.string.tab_artists),
+        Icons.Rounded.Folder to stringResource(R.string.tab_folders),
+        Icons.Rounded.QueueMusic to stringResource(R.string.tab_playlists),
     )
 
     Scaffold(
@@ -156,11 +157,11 @@ fun LibraryScreen(
             } else {
                 if (!searchActive) {
                     TabRow(selectedTabIndex = tab) {
-                        tabs.forEachIndexed { index, title ->
+                        tabs.forEachIndexed { index, (icon, label) ->
                             Tab(
                                 selected = tab == index,
                                 onClick = { tab = index },
-                                text = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                icon = { Icon(icon, contentDescription = label) },
                             )
                         }
                     }

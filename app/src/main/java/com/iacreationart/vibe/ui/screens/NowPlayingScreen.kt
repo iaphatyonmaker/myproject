@@ -95,14 +95,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -158,15 +155,6 @@ fun NowPlayingScreen(
     val accentColor = RoyalBlue
     val highlightColor = VividYellow
     val contentColor = Color.White
-    val coverProgress by animateFloatAsState(
-        targetValue = if (player.durationMs > 0) {
-            (player.positionMs.toFloat() / player.durationMs).coerceIn(0f, 1f)
-        } else {
-            0f
-        },
-        animationSpec = tween(230, easing = LinearEasing),
-        label = "coverProgress",
-    )
 
     Box(Modifier.fillMaxSize()) {
         AuroraBackground(modifier = Modifier.fillMaxSize(), baseColor = baseColor)
@@ -313,9 +301,13 @@ fun NowPlayingScreen(
                     },
                     label = "art",
                 ) { _ ->
-                    val ringPath = remember { Path() }
-                    val progressPath = remember { Path() }
-                    val pathMeasure = remember { PathMeasure() }
+                    val borderTransition = rememberInfiniteTransition(label = "borderPulse")
+                    val borderPhase = borderTransition.animateFloat(
+                        initialValue = 0f,
+                        targetValue = (2 * PI).toFloat(),
+                        animationSpec = infiniteRepeatable(tween(2600, easing = LinearEasing), RepeatMode.Restart),
+                        label = "borderPhase",
+                    )
                     Box(
                         Modifier
                             .fillMaxWidth(0.97f)
@@ -333,52 +325,23 @@ fun NowPlayingScreen(
                                 alpha = 1f - drift.coerceIn(0f, 0.55f)
                             }
                             .drawBehind {
-                                val stroke = 2.5.dp.toPx()
-                                val inflate = 3.dp.toPx() + stroke / 2f
-                                ringPath.rewind()
-                                ringPath.addRoundRect(
-                                    RoundRect(
-                                        left = -inflate,
-                                        top = -inflate,
-                                        right = size.width + inflate,
-                                        bottom = size.height + inflate,
-                                        cornerRadius = CornerRadius(36.dp.toPx() + inflate),
+                                val beat = VisualizerState.bassEnergy
+                                val swap = (cos(borderPhase.value) + 1f) / 2f
+                                val strokeAlpha = 0.55f + beat * 0.45f
+                                val c1 = lerp(RoyalBlue, VividYellow, swap)
+                                val c2 = lerp(VividYellow, RoyalBlue, swap)
+                                drawRoundRect(
+                                    brush = Brush.sweepGradient(
+                                        listOf(
+                                            c1.copy(alpha = strokeAlpha),
+                                            c2.copy(alpha = strokeAlpha * 0.7f),
+                                            NeonCyan.copy(alpha = strokeAlpha * 0.55f),
+                                            c1.copy(alpha = strokeAlpha),
+                                        ),
                                     ),
+                                    cornerRadius = CornerRadius(36.dp.toPx()),
+                                    style = Stroke(width = 2.5.dp.toPx()),
                                 )
-                                pathMeasure.setPath(ringPath, false)
-                                drawPath(
-                                    path = ringPath,
-                                    color = RoyalBlue.copy(alpha = 0.4f),
-                                    style = Stroke(width = stroke),
-                                )
-                                val stop = pathMeasure.length * coverProgress
-                                if (stop > 1f) {
-                                    progressPath.rewind()
-                                    if (pathMeasure.getSegment(0f, stop, progressPath, true)) {
-                                        drawPath(
-                                            path = progressPath,
-                                            brush = Brush.horizontalGradient(
-                                                colors = listOf(RoyalBlue, VividYellow),
-                                                startX = 0f,
-                                                endX = size.width,
-                                            ),
-                                            style = Stroke(width = stroke),
-                                        )
-                                    }
-                                    val head = pathMeasure.getPosition(stop)
-                                    if (head.isSpecified) {
-                                        drawCircle(
-                                            color = VividYellow.copy(alpha = 0.25f),
-                                            radius = stroke * 3f,
-                                            center = head,
-                                        )
-                                        drawCircle(
-                                            color = VividYellow,
-                                            radius = stroke * 1.4f,
-                                            center = head,
-                                        )
-                                    }
-                                }
                             }
                             .clip(RoundedCornerShape(36.dp))
                             .background(MaterialTheme.colorScheme.surfaceVariant),
