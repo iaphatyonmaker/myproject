@@ -6,9 +6,13 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -23,8 +27,11 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -78,8 +85,10 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -103,6 +112,7 @@ import com.iacreationart.vibe.playback.VisualizerState
 import com.iacreationart.vibe.player.PlayerViewModel
 import com.iacreationart.vibe.ui.components.formatDuration
 import com.iacreationart.vibe.ui.theme.NeonViolet
+import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.sin
@@ -188,12 +198,89 @@ fun NowPlayingScreen(
 
             Spacer(Modifier.height(8.dp))
 
+            val density = LocalDensity.current
+            val swipeThresholdPx = with(density) { 96.dp.toPx() }
+            val scope = rememberCoroutineScope()
+            val dragX = remember { Animatable(0f) }
+            val dragY = remember { Animatable(0f) }
+
             Box(
                 Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
+                    .fillMaxWidth()
+                    .clickable {
+                        panel = if (panel == PlayerPanel.LYRICS) {
+                            PlayerPanel.QUEUE
+                        } else {
+                            PlayerPanel.LYRICS
+                        }
+                    }
+                    .pointerInput(Unit) {
+                        detectHorizontalDragGestures(
+                            onHorizontalDrag = { change, amount ->
+                                change.consume()
+                                scope.launch { dragX.snapTo(dragX.value + amount) }
+                            },
+                            onDragEnd = {
+                                val dragged = dragX.value
+                                when {
+                                    dragged < -swipeThresholdPx -> player.next()
+                                    dragged > swipeThresholdPx -> player.previous()
+                                }
+                                scope.launch {
+                                    dragX.animateTo(
+                                        0f,
+                                        spring(
+                                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                                            stiffness = Spring.StiffnessMediumLow,
+                                        ),
+                                    )
+                                }
+                            },
+                            onDragCancel = {
+                                scope.launch {
+                                    dragX.animateTo(
+                                        0f,
+                                        spring(
+                                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                                            stiffness = Spring.StiffnessMediumLow,
+                                        ),
+                                    )
+                                }
+                            },
+                        )
+                    }
+                    .pointerInput(Unit) {
+                        detectVerticalDragGestures(
+                            onVerticalDrag = { change, amount ->
+                                change.consume()
+                                scope.launch {
+                                    dragY.snapTo((dragY.value + amount).coerceAtLeast(0f))
+                                }
+                            },
+                            onDragEnd = {
+                                if (dragY.value > swipeThresholdPx) onBack()
+                                scope.launch {
+                                    dragY.animateTo(
+                                        0f,
+                                        spring(
+                                            dampingRatio = Spring.DampingRatioMediumBouncy,
+                                            stiffness = Spring.StiffnessMediumLow,
+                                        ),
+                                    )
+                                }
+                            },
+                        )
+                    },
                 contentAlignment = Alignment.Center,
             ) {
+                if (panel == PlayerPanel.LYRICS) {
+                    LyricsPanel(
+                        lyrics = player.lyrics,
+                        positionMs = player.positionMs,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
                 AnimatedContent(
                     targetState = song?.id,
                     transitionSpec = {
@@ -206,6 +293,12 @@ fun NowPlayingScreen(
                         Modifier
                             .fillMaxWidth(0.86f)
                             .aspectRatio(1f)
+                            .graphicsLayer {
+                                translationX = dragX.value
+                                translationY = dragY.value
+                                val drift = (kotlin.math.abs(dragX.value) + dragY.value) / 500f
+                                alpha = 1f - drift.coerceIn(0f, 0.55f)
+                            }
                             .shadow(28.dp, RoundedCornerShape(24.dp))
                             .clip(RoundedCornerShape(24.dp))
                             .background(MaterialTheme.colorScheme.surfaceVariant),
@@ -217,6 +310,7 @@ fun NowPlayingScreen(
                             contentScale = ContentScale.Crop,
                         )
                     }
+                }
                 }
             }
 
@@ -272,12 +366,26 @@ fun NowPlayingScreen(
                 contentColor = contentColor,
             )
 
-            PanelHost(
-                panel = panel,
-                player = player,
-                accentColor = accentColor,
-                contentColor = contentColor,
+            val showBottomPanel = panel != PlayerPanel.LYRICS
+            val panelHeight by animateDpAsState(
+                targetValue = if (showBottomPanel) 215.dp else 0.dp,
+                animationSpec = tween(280),
+                label = "panelHeight",
             )
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(panelHeight),
+            ) {
+                if (showBottomPanel) {
+                    PanelHost(
+                        panel = panel,
+                        player = player,
+                        accentColor = accentColor,
+                        contentColor = contentColor,
+                    )
+                }
+            }
         }
     }
 }
@@ -480,11 +588,7 @@ private fun PanelHost(
     ) { target ->
         when (target) {
             PlayerPanel.QUEUE -> QueuePanel(player, contentColor, accentColor)
-            PlayerPanel.LYRICS -> LyricsPanel(
-                lyrics = player.lyrics,
-                positionMs = player.positionMs,
-                modifier = Modifier.fillMaxSize(),
-            )
+            PlayerPanel.LYRICS -> Unit
             PlayerPanel.EQ -> EqualizerPanel(contentColor)
             PlayerPanel.VISUALS -> VisualsPanel(accentColor, contentColor)
         }
@@ -561,11 +665,20 @@ private fun LyricsPanel(
             -1
         }
     }
-    LaunchedEffect(activeIndex) {
-        if (activeIndex >= 0) listState.animateScrollToItem(activeIndex)
+    LaunchedEffect(activeIndex, lyrics) {
+        if (activeIndex < 0) return@LaunchedEffect
+        val viewportHeight = listState.layoutInfo.viewportSize.height
+        if (viewportHeight <= 0) return@LaunchedEffect
+        val itemSize = listState.layoutInfo.visibleItemsInfo
+            .firstOrNull { it.index == activeIndex }?.size
+        if (itemSize != null) {
+            listState.animateScrollToItem(activeIndex, -(viewportHeight - itemSize) / 2)
+        } else {
+            listState.scrollToItem(activeIndex)
+        }
     }
 
-    Box(
+    BoxWithConstraints(
         modifier
             .clip(RoundedCornerShape(20.dp))
             .background(Color.Black.copy(alpha = 0.25f)),
@@ -583,26 +696,37 @@ private fun LyricsPanel(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                    horizontal = 20.dp,
-                    vertical = 70.dp,
+                    horizontal = 24.dp,
+                    vertical = maxHeight * 0.4f,
                 ),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
                 itemsIndexed(lyrics.lines) { index, line ->
+                    val active = index == activeIndex
+                    val scale by animateFloatAsState(
+                        targetValue = if (active) 1f else 0.92f,
+                        animationSpec = tween(220),
+                        label = "lyricScale",
+                    )
                     Text(
                         text = line.text,
-                        style = if (index == activeIndex) {
-                            MaterialTheme.typography.titleMedium
+                        style = if (active) {
+                            MaterialTheme.typography.titleLarge
                         } else {
-                            MaterialTheme.typography.bodyMedium
+                            MaterialTheme.typography.bodyLarge
                         },
-                        color = if (index == activeIndex) {
+                        color = if (active) {
                             Color.White
                         } else {
-                            Color.White.copy(alpha = 0.45f)
+                            Color.White.copy(alpha = 0.42f)
                         },
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer {
+                                scaleX = scale
+                                scaleY = scale
+                            },
                     )
                 }
             }
