@@ -164,20 +164,34 @@ class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
 
     override fun queueInput(inputBuffer: ByteBuffer) {
         val remaining = inputBuffer.remaining()
+        if (remaining == 0) {
+            replaceOutputBuffer(0)
+            return
+        }
         val outputBuffer = replaceOutputBuffer(remaining)
-        if (!active || sampleRate <= 0 || channelCount <= 0) {
-            outputBuffer.put(inputBuffer)
-            outputBuffer.flip()
-            return
+        val canProcess = active &&
+            sampleRate > 0 &&
+            channelCount > 0 &&
+            (inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT ||
+                inputAudioFormat.encoding == C.ENCODING_PCM_16BIT)
+        if (canProcess) {
+            try {
+                process(inputBuffer, outputBuffer, remaining)
+                outputBuffer.position(0)
+                outputBuffer.limit(remaining)
+                inputBuffer.position(inputBuffer.limit())
+                return
+            } catch (_: Throwable) {
+                filterState = FloatArray(channelCount * ParametricEqState.BAND_COUNT * 4)
+            }
         }
-        if (inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT &&
-            inputAudioFormat.encoding != C.ENCODING_PCM_16BIT
-        ) {
-            outputBuffer.put(inputBuffer)
-            outputBuffer.flip()
-            inputBuffer.position(inputBuffer.limit())
-            return
-        }
+        outputBuffer.clear()
+        outputBuffer.put(inputBuffer)
+        outputBuffer.flip()
+        inputBuffer.position(inputBuffer.limit())
+    }
+
+    private fun process(inputBuffer: ByteBuffer, outputBuffer: ByteBuffer, remaining: Int) {
         if (inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) {
             val inFloats = inputBuffer.order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
             val outFloats = outputBuffer.order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
@@ -206,7 +220,6 @@ class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
                 }
             }
         }
-        inputBuffer.position(inputBuffer.limit())
     }
 
     private fun tpdf(): Float =

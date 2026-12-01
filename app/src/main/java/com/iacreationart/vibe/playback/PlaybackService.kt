@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -12,13 +13,13 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
-import androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 
@@ -32,6 +33,7 @@ object PlayerUiState {
     var title by mutableStateOf("")
     var artist by mutableStateOf("")
     var playing by mutableStateOf(false)
+    var error by mutableStateOf("")
 }
 
 class PlaybackService : MediaSessionService() {
@@ -53,13 +55,18 @@ class PlaybackService : MediaSessionService() {
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean,
             ): AudioSink {
-                return DefaultAudioSink.Builder(context)
-                    .setAudioProcessors(
-                        arrayOf(SilenceSkippingAudioProcessor(), parametricEqProcessor),
-                    )
-                    .setEnableFloatOutput(enableFloatOutput)
-                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                    .build()
+                return try {
+                    DefaultAudioSink.Builder(context)
+                        .setAudioProcessors(
+                            arrayOf(parametricEqProcessor),
+                        )
+                        .setEnableFloatOutput(enableFloatOutput)
+                        .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                        .build()
+                } catch (_: Throwable) {
+                    super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams)
+                        ?: DefaultAudioSink.Builder().build()
+                }
             }
         }
 
@@ -76,8 +83,23 @@ class PlaybackService : MediaSessionService() {
 
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY) {
+                    PlayerUiState.error = ""
+                }
                 equalizerManager.attach(player.audioSessionId)
                 attachVisualizer(player.audioSessionId)
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                PlayerUiState.error = error.errorCodeName
+                try {
+                    Toast.makeText(
+                        this@PlaybackService,
+                        "Error de reproducción: ${error.errorCodeName}",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                } catch (_: Throwable) {
+                }
             }
 
             override fun onIsPlayingChanged(playing: Boolean) {
