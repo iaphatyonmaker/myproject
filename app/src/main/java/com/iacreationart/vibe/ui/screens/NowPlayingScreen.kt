@@ -310,7 +310,7 @@ fun NowPlayingScreen(
                                 translationY = dragY.value
                                 rotationY = (dragX.value / 30f).coerceIn(-12f, 12f)
                                 rotationX = (-dragY.value / 30f).coerceIn(-12f, 12f)
-                                cameraDistance = 14 * density
+                                cameraDistance = with(density) { 14.dp.toPx() }
                                 val drift = (kotlin.math.abs(dragX.value) + dragY.value) / 500f
                                 alpha = 1f - drift.coerceIn(0f, 0.55f)
                             }
@@ -544,7 +544,7 @@ private fun SeekBar(
             if (fillWidth > 0f) {
                 drawRoundRect(
                     brush = Brush.horizontalGradient(
-                        colors = listOf(accentColor, highlightColor),
+                        colors = listOf(accentColor, VividYellow),
                         startX = 0f,
                         endX = fillWidth,
                     ),
@@ -555,12 +555,12 @@ private fun SeekBar(
             }
             val thumbX = fillWidth.coerceAtLeast(radius)
             drawCircle(
-                color = highlightColor.copy(alpha = if (userSeeking) 0.28f else 0.16f),
+                color = VividYellow.copy(alpha = if (userSeeking) 0.28f else 0.16f),
                 radius = if (userSeeking) 13.dp.toPx() else 9.dp.toPx(),
                 center = Offset(thumbX, size.height / 2f),
             )
             drawCircle(
-                color = highlightColor,
+                color = VividYellow,
                 radius = 6.dp.toPx(),
                 center = Offset(thumbX, size.height / 2f),
             )
