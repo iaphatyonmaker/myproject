@@ -10,6 +10,7 @@ import androidx.media3.common.audio.BaseAudioProcessor
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.sin
@@ -51,6 +52,9 @@ class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
 
     @Volatile
     private var active = false
+
+    @Volatile
+    private var dspBroken = false
 
     fun init(context: Context) {
         if (prefs != null) return
@@ -126,7 +130,7 @@ class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
     }
 
     private fun updateActive() {
-        active = ParametricEqState.enabled && coeffs.any { it.gainDb != 0f }
+        active = !dspBroken && ParametricEqState.enabled && coeffs.any { it.gainDb != 0f }
     }
 
     private fun recompute() {
@@ -148,12 +152,15 @@ class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
     override fun onConfigure(
         inputAudioFormat: AudioProcessor.AudioFormat,
     ): AudioProcessor.AudioFormat {
-        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT &&
-            inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT &&
-            inputAudioFormat.encoding != C.ENCODING_PCM_24BIT &&
-            inputAudioFormat.encoding != C.ENCODING_PCM_32BIT
-        ) {
-            throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
+        val accepted = inputAudioFormat.encoding == C.ENCODING_PCM_16BIT ||
+            inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT ||
+            inputAudioFormat.encoding == C.ENCODING_PCM_24BIT ||
+            inputAudioFormat.encoding == C.ENCODING_PCM_32BIT
+        val wanted = ParametricEqState.enabled &&
+            ParametricEqState.gains.any { it != 0f } &&
+            !dspBroken
+        if (!accepted || !wanted) {
+            return AudioProcessor.AudioFormat.NOT_SET
         }
         sampleRate = inputAudioFormat.sampleRate
         channelCount = inputAudioFormat.channelCount
@@ -182,6 +189,8 @@ class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
                 inputBuffer.position(inputBuffer.limit())
                 return
             } catch (_: Throwable) {
+                dspBroken = true
+                active = false
                 filterState = FloatArray(channelCount * ParametricEqState.BAND_COUNT * 4)
             }
         }
@@ -192,6 +201,8 @@ class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
     }
 
     private fun process(inputBuffer: ByteBuffer, outputBuffer: ByteBuffer, remaining: Int) {
+        var maxIn = 0f
+        var maxOut = 0f
         if (inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) {
             val inFloats = inputBuffer.order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
             val outFloats = outputBuffer.order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
@@ -199,7 +210,11 @@ class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
             var i = 0
             while (i < n) {
                 for (ch in 0 until channelCount) {
-                    outFloats.put(i, processSample(inFloats.get(i), ch))
+                    val x = inFloats.get(i)
+                    val y = processSample(x, ch)
+                    if (abs(x) > maxIn) maxIn = abs(x)
+                    if (abs(y) > maxOut) maxOut = abs(y)
+                    outFloats.put(i, y)
                     i++
                 }
             }
@@ -215,10 +230,17 @@ class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
                     if (ParametricEqState.dither) {
                         y += tpdf()
                     }
-                    outShorts.put(i, (y.coerceIn(-1f, 1f) * 32767f).toInt().toShort())
+                    y = y.coerceIn(-1f, 1f)
+                    if (abs(x) > maxIn) maxIn = abs(x)
+                    if (abs(y) > maxOut) maxOut = abs(y)
+                    outShorts.put(i, (y * 32767f).toInt().toShort())
                     i++
                 }
             }
+        }
+        if (maxIn > 1.0e-3f && maxOut < 1.0e-6f) {
+            dspBroken = true
+            active = false
         }
     }
 
