@@ -213,6 +213,34 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         c.play()
     }
 
+    fun moveInQueue(from: Int, to: Int) {
+        val c = controller ?: return
+        if (from !in queue.indices || to !in queue.indices || from == to) return
+        c.moveMediaItem(from, to)
+        val updated = queue.toMutableList()
+        val item = updated.removeAt(from)
+        updated.add(to, item)
+        queue = updated
+        currentIndex = c.currentMediaItemIndex
+        currentSong = queue.getOrNull(c.currentMediaItemIndex)
+    }
+
+    fun removeFromQueue(index: Int) {
+        val c = controller ?: return
+        if (index !in queue.indices) return
+        c.removeMediaItem(index)
+        val updated = queue.toMutableList()
+        updated.removeAt(index)
+        queue = updated
+        currentIndex = c.currentMediaItemIndex
+        currentSong = queue.getOrNull(c.currentMediaItemIndex)
+        if (c.mediaItemCount == 0) {
+            currentSong = null
+            positionMs = 0L
+            durationMs = 0L
+        }
+    }
+
     fun playAtIndex(index: Int) {
         val c = controller ?: return
         c.seekTo(index, 0L)

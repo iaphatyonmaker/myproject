@@ -54,6 +54,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Bedtime
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -109,6 +112,7 @@ import coil.compose.AsyncImage
 import com.iacreationart.vibe.R
 import com.iacreationart.vibe.data.Lyrics
 import com.iacreationart.vibe.data.albumArtUri
+import com.iacreationart.vibe.playback.AudioFormatState
 import com.iacreationart.vibe.playback.AudioSessionState
 import com.iacreationart.vibe.playback.EqualizerManager
 import com.iacreationart.vibe.playback.EqualizerState
@@ -332,6 +336,10 @@ fun NowPlayingScreen(
 
             Spacer(Modifier.height(12.dp))
 
+            AudioFormatBadge(contentColor)
+
+            Spacer(Modifier.height(8.dp))
+
             SeekBar(
                 positionMs = player.positionMs,
                 durationMs = player.durationMs,
@@ -395,6 +403,38 @@ fun NowPlayingScreen(
             Spacer(Modifier.navigationBarsPadding())
         }
     }
+}
+
+@Composable
+private fun AudioFormatBadge(contentColor: Color) {
+    val codec = AudioFormatState.codec
+    val sampleRate = AudioFormatState.sampleRate
+    val bitrate = AudioFormatState.bitrate
+    if (codec.isEmpty() || sampleRate <= 0) return
+    val parts = mutableListOf(codecLabel(codec))
+    parts.add(String.format(Locale.US, "%.1f kHz", sampleRate / 1000f))
+    if (bitrate > 0) parts.add("${bitrate / 1000} kbps")
+    Text(
+        text = parts.joinToString(" · "),
+        style = MaterialTheme.typography.labelSmall,
+        color = contentColor.copy(alpha = 0.5f),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+private fun codecLabel(mime: String): String = when {
+    mime.contains("flac", ignoreCase = true) -> "FLAC"
+    mime.contains("mpeg", ignoreCase = true) -> "MP3"
+    mime.contains("alac", ignoreCase = true) -> "ALAC"
+    mime.contains("aac", ignoreCase = true) -> "AAC"
+    mime.contains("opus", ignoreCase = true) -> "OPUS"
+    mime.contains("ogg", ignoreCase = true) -> "VORBIS"
+    mime.contains("wav", ignoreCase = true) -> "WAV"
+    mime.contains("dsd", ignoreCase = true) -> "DSD"
+    mime.contains("amr", ignoreCase = true) -> "AMR"
+    mime.contains("ac3", ignoreCase = true) -> "AC3"
+    else -> mime.substringAfter('/', mime).uppercase(Locale.US)
 }
 
 @Composable
@@ -698,6 +738,34 @@ private fun QueuePanel(
                         contentDescription = null,
                         tint = highlightColor,
                         modifier = Modifier.size(16.dp),
+                    )
+                }
+                if (index > 0) {
+                    IconButton(onClick = { player.moveInQueue(index, index - 1) }, modifier = Modifier.size(26.dp)) {
+                        Icon(
+                            Icons.Rounded.KeyboardArrowUp,
+                            contentDescription = null,
+                            tint = contentColor.copy(alpha = 0.55f),
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
+                }
+                if (index < player.queue.lastIndex) {
+                    IconButton(onClick = { player.moveInQueue(index, index + 1) }, modifier = Modifier.size(26.dp)) {
+                        Icon(
+                            Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = contentColor.copy(alpha = 0.55f),
+                            modifier = Modifier.size(15.dp),
+                        )
+                    }
+                }
+                IconButton(onClick = { player.removeFromQueue(index) }, modifier = Modifier.size(26.dp)) {
+                    Icon(
+                        Icons.Rounded.Close,
+                        contentDescription = null,
+                        tint = contentColor.copy(alpha = 0.55f),
+                        modifier = Modifier.size(15.dp),
                     )
                 }
             }
