@@ -28,7 +28,6 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -96,11 +95,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.MutableOffset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -154,6 +158,15 @@ fun NowPlayingScreen(
     val accentColor = RoyalBlue
     val highlightColor = VividYellow
     val contentColor = Color.White
+    val coverProgress by animateFloatAsState(
+        targetValue = if (player.durationMs > 0) {
+            (player.positionMs.toFloat() / player.durationMs).coerceIn(0f, 1f)
+        } else {
+            0f
+        },
+        animationSpec = tween(230, easing = LinearEasing),
+        label = "coverProgress",
+    )
 
     Box(Modifier.fillMaxSize()) {
         AuroraBackground(modifier = Modifier.fillMaxSize(), baseColor = baseColor)
@@ -300,11 +313,18 @@ fun NowPlayingScreen(
                     },
                     label = "art",
                 ) { _ ->
+                    val ringPath = remember { Path() }
+                    val progressPath = remember { Path() }
+                    val pathMeasure = remember { PathMeasure() }
+                    val head = remember { MutableOffset(0f, 0f) }
                     Box(
                         Modifier
                             .fillMaxWidth(0.97f)
                             .aspectRatio(1f)
                             .graphicsLayer {
+                                val thump = 1f + VisualizerState.bassEnergy * 0.06f
+                                scaleX = thump
+                                scaleY = thump
                                 translationX = dragX.value
                                 translationY = dragY.value
                                 rotationY = (dragX.value / 30f).coerceIn(-12f, 12f)
@@ -313,15 +333,56 @@ fun NowPlayingScreen(
                                 val drift = (kotlin.math.abs(dragX.value) + dragY.value) / 500f
                                 alpha = 1f - drift.coerceIn(0f, 0.55f)
                             }
+                            .drawBehind {
+                                val stroke = 2.5.dp.toPx()
+                                val inflate = 3.dp.toPx() + stroke / 2f
+                                ringPath.rewind()
+                                ringPath.addRoundRect(
+                                    RoundRect(
+                                        left = -inflate,
+                                        top = -inflate,
+                                        right = size.width + inflate,
+                                        bottom = size.height + inflate,
+                                        cornerRadius = CornerRadius(36.dp.toPx() + inflate),
+                                    ),
+                                )
+                                pathMeasure.setPath(ringPath, false)
+                                drawPath(
+                                    path = ringPath,
+                                    color = RoyalBlue.copy(alpha = 0.4f),
+                                    style = Stroke(width = stroke),
+                                )
+                                val stop = pathMeasure.length * coverProgress
+                                if (stop > 1f) {
+                                    progressPath.rewind()
+                                    if (pathMeasure.getSegment(0f, stop, progressPath, true)) {
+                                        drawPath(
+                                            path = progressPath,
+                                            brush = Brush.horizontalGradient(
+                                                colors = listOf(RoyalBlue, VividYellow),
+                                                startX = 0f,
+                                                endX = size.width,
+                                            ),
+                                            style = Stroke(width = stroke),
+                                        )
+                                    }
+                                    if (pathMeasure.getPosition(stop, head)) {
+                                        val headCenter = Offset(head.x, head.y)
+                                        drawCircle(
+                                            color = VividYellow.copy(alpha = 0.25f),
+                                            radius = stroke * 3f,
+                                            center = headCenter,
+                                        )
+                                        drawCircle(
+                                            color = VividYellow,
+                                            radius = stroke * 1.4f,
+                                            center = headCenter,
+                                        )
+                                    }
+                                }
+                            }
                             .clip(RoundedCornerShape(36.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .border(
-                                width = 1.5.dp,
-                                brush = Brush.sweepGradient(
-                                    listOf(RoyalBlue, VividYellow, NeonCyan, RoyalBlue),
-                                ),
-                                shape = RoundedCornerShape(36.dp),
-                            ),
+                            .background(MaterialTheme.colorScheme.surfaceVariant),
                     ) {
                         AsyncImage(
                             model = song?.albumId?.takeIf { it > 0 }?.let { albumArtUri(it) },
