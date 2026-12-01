@@ -74,22 +74,9 @@ class EqualizerManager {
 
     private fun restore(eq: Equalizer, bands: Int) {
         val p = prefs ?: return
-        val savedBands = p.getString(KEY_BANDS, null)
-            ?.split(",")
-            ?.mapNotNull { it.toFloatOrNull() }
-        if (savedBands != null && savedBands.size == bands) {
-            for (i in 0 until bands) {
-                try {
-                    eq.setBandLevel(i.toShort(), (savedBands[i] * 100).toInt().toShort())
-                } catch (_: Throwable) {
-                }
-            }
-            EqualizerState.bandDb = savedBands.toFloatArray()
-        }
-        val savedEnabled = p.getBoolean(KEY_ENABLED, false)
         try {
-            eq.setEnabled(savedEnabled)
-            EqualizerState.enabled = eq.enabled
+            eq.setEnabled(false)
+            EqualizerState.enabled = false
         } catch (_: Throwable) {
         }
     }

@@ -123,6 +123,8 @@ import com.iacreationart.vibe.playback.AudioFormatState
 import com.iacreationart.vibe.playback.AudioSessionState
 import com.iacreationart.vibe.playback.EqualizerManager
 import com.iacreationart.vibe.playback.EqualizerState
+import com.iacreationart.vibe.playback.ParametricEqProcessor
+import com.iacreationart.vibe.playback.ParametricEqState
 import com.iacreationart.vibe.playback.VisualizerManager
 import com.iacreationart.vibe.playback.VisualizerState
 import com.iacreationart.vibe.player.PlayerViewModel
@@ -815,7 +817,7 @@ private fun PanelHost(
         when (target) {
             PlayerPanel.QUEUE -> QueuePanel(player, contentColor, accentColor, highlightColor)
             PlayerPanel.LYRICS -> Unit
-            PlayerPanel.EQ -> EqualizerPanel(contentColor)
+            PlayerPanel.EQ -> EqualizerPanel(contentColor, accentColor, highlightColor)
             PlayerPanel.VISUALS -> VisualsPanel(player, accentColor, highlightColor, contentColor)
             PlayerPanel.TEMPO -> TempoPanel(player, accentColor, highlightColor, contentColor)
             PlayerPanel.SLEEP -> SleepPanel(player, accentColor, highlightColor, contentColor)
@@ -1010,19 +1012,11 @@ private fun LyricsPanel(
 }
 
 @Composable
-private fun EqualizerPanel(contentColor: Color) {
-    if (!EqualizerState.available) {
-        Text(
-            text = stringResource(R.string.equalizer_unavailable),
-            style = MaterialTheme.typography.bodyMedium,
-            color = contentColor.copy(alpha = 0.6f),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 32.dp),
-            textAlign = TextAlign.Center,
-        )
-        return
-    }
+private fun EqualizerPanel(
+    contentColor: Color,
+    accentColor: Color,
+    highlightColor: Color,
+) {
     Column(
         Modifier
             .fillMaxSize()
@@ -1040,32 +1034,31 @@ private fun EqualizerPanel(contentColor: Color) {
                 modifier = Modifier.weight(1f),
             )
             Switch(
-                checked = EqualizerState.enabled,
-                onCheckedChange = { EqualizerManager.shared.setEnabled(it) },
+                checked = ParametricEqState.enabled,
+                onCheckedChange = { ParametricEqProcessor.shared.setEnabled(it) },
             )
         }
-        val labels = listOf("60 Hz", "230 Hz", "910 Hz", "3.6 kHz", "14 kHz")
-        EqualizerState.bandDb.forEachIndexed { index, db ->
+        ParametricEqState.gains.forEachIndexed { index, db ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    text = labels.getOrElse(index) { "$index" },
+                    text = ParametricEqState.bandLabels.getOrElse(index) { "$index" },
                     style = MaterialTheme.typography.labelSmall,
                     color = contentColor.copy(alpha = 0.7f),
-                    modifier = Modifier.width(52.dp),
+                    modifier = Modifier.width(44.dp),
                 )
                 Slider(
-                    value = db.coerceIn(EqualizerState.minDb, EqualizerState.maxDb),
+                    value = db.coerceIn(-12f, 12f),
                     onValueChange = { value ->
-                        EqualizerManager.shared.setBandDb(index, value)
+                        ParametricEqProcessor.shared.setBandGain(index, value)
                     },
-                    valueRange = EqualizerState.minDb..EqualizerState.maxDb,
+                    valueRange = -12f..12f,
                     modifier = Modifier
                         .weight(1f)
                         .height(34.dp),
                     colors = SliderDefaults.colors(
-                        thumbColor = Color.White,
-                        activeTrackColor = Color.White.copy(alpha = 0.85f),
-                        inactiveTrackColor = Color.White.copy(alpha = 0.25f),
+                        thumbColor = highlightColor,
+                        activeTrackColor = accentColor,
+                        inactiveTrackColor = contentColor.copy(alpha = 0.25f),
                     ),
                 )
                 Text(

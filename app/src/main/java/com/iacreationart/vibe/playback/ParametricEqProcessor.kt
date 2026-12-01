@@ -1,0 +1,190 @@
+package com.iacreationart.vibe.playback
+
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.media3.common.C
+import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.audio.BaseAudioProcessor
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.pow
+import kotlin.math.sin
+
+object ParametricEqState {
+    const val BAND_COUNT = 10
+    val bandLabels = listOf("31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k")
+    var enabled by mutableStateOf(false)
+    var gains by mutableStateOf(FloatArray(BAND_COUNT))
+}
+
+class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
+
+    companion object {
+        val shared = ParametricEqProcessor()
+        private const val PREFS = "vibe_eq"
+        private const val KEY_ENABLED = "peq.enabled"
+        private const val KEY_GAINS = "peq.gains"
+        private val BAND_FREQUENCIES = floatArrayOf(
+            31f, 62f, 125f, 250f, 500f, 1000f, 2000f, 4000f, 8000f, 16000f,
+        )
+        private const val Q = 1.1f
+    }
+
+    private var prefs: android.content.SharedPreferences? = null
+    private var sampleRate = 0
+    private var channelCount = 0
+    private var filterState = FloatArray(0)
+
+    @Volatile
+    private var coeffs = Array(ParametricEqState.BAND_COUNT) { Biquad.flat() }
+
+    @Volatile
+    private var active = false
+
+    fun init(context: Context) {
+        if (prefs != null) return
+        prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val p = prefs ?: return
+        ParametricEqState.enabled = p.getBoolean(KEY_ENABLED, false)
+        val saved = p.getString(KEY_GAINS, null)
+            ?.split(",")
+            ?.mapNotNull { it.toFloatOrNull() }
+        if (saved != null && saved.size == ParametricEqState.BAND_COUNT) {
+            ParametricEqState.gains = saved.toFloatArray()
+        }
+        recompute()
+    }
+
+    fun setEnabled(value: Boolean) {
+        ParametricEqState.enabled = value
+        updateActive()
+        prefs?.edit()?.putBoolean(KEY_ENABLED, value)?.apply()
+    }
+
+    fun setBandGain(band: Int, db: Float) {
+        if (band !in 0 until ParametricEqState.BAND_COUNT) return
+        val updated = ParametricEqState.gains.copyOf()
+        updated[band] = db.coerceIn(-12f, 12f)
+        ParametricEqState.gains = updated
+        recompute()
+        prefs?.edit()?.putString(KEY_GAINS, updated.joinToString(",") { "%.2f".format(it) })?.apply()
+    }
+
+    private fun updateActive() {
+        active = ParametricEqState.enabled && coeffs.any { it.gainDb != 0f }
+    }
+
+    private fun recompute() {
+        coeffs = if (sampleRate > 0) {
+            Array(ParametricEqState.BAND_COUNT) { b ->
+                peaking(BAND_FREQUENCIES[b], ParametricEqState.gains[b], Q, sampleRate)
+            }
+        } else {
+            Array(ParametricEqState.BAND_COUNT) { Biquad.flat() }
+        }
+        updateActive()
+    }
+
+    override fun onConfigure(
+        inputAudioFormat: AudioProcessor.AudioFormat,
+    ): AudioProcessor.AudioFormat {
+        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT &&
+            inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT
+        ) {
+            throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
+        }
+        sampleRate = inputAudioFormat.sampleRate
+        channelCount = inputAudioFormat.channelCount
+        filterState = FloatArray(channelCount * ParametricEqState.BAND_COUNT * 4)
+        recompute()
+        return inputAudioFormat
+    }
+
+    override fun queueInput(inputBuffer: ByteBuffer): ByteBuffer {
+        val remaining = inputBuffer.remaining()
+        val outputBuffer = replaceOutputBuffer(remaining)
+        if (!active || sampleRate <= 0 || channelCount <= 0) {
+            outputBuffer.put(inputBuffer)
+            return outputBuffer
+        }
+        if (inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) {
+            val inFloats = inputBuffer.order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
+            val outFloats = outputBuffer.order(ByteOrder.LITTLE_ENDIAN).asFloatBuffer()
+            val n = inFloats.remaining()
+            var i = 0
+            while (i < n) {
+                for (ch in 0 until channelCount) {
+                    outFloats.put(i, processSample(inFloats.get(i), ch))
+                    i++
+                }
+            }
+        } else {
+            val inShorts = inputBuffer.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+            val outShorts = outputBuffer.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+            val n = inShorts.remaining()
+            var i = 0
+            while (i < n) {
+                for (ch in 0 until channelCount) {
+                    val x = inShorts.get(i).toInt() / 32768f
+                    val y = processSample(x, ch).coerceIn(-1f, 1f)
+                    outShorts.put(i, (y * 32767f).toInt().toShort())
+                    i++
+                }
+            }
+        }
+        inputBuffer.position(inputBuffer.limit())
+        return outputBuffer
+    }
+
+    private fun processSample(x: Float, channel: Int): Float {
+        var y = x
+        val base = channel * ParametricEqState.BAND_COUNT * 4
+        for (b in 0 until ParametricEqState.BAND_COUNT) {
+            val c = coeffs[b]
+            y = c.process(y, filterState, base + b * 4)
+        }
+        return y
+    }
+
+    private fun peaking(f0: Float, gainDb: Float, q: Float, sr: Int): Biquad {
+        if (gainDb == 0f) return Biquad.flat()
+        val a = 10.0.pow(gainDb / 40.0)
+        val w0 = 2.0 * PI * f0 / sr
+        val cw = cos(w0)
+        val sw = sin(w0)
+        val alpha = sw / (2.0 * q)
+        val a0 = 1.0 + alpha / a
+        val b0 = ((1.0 + alpha * a) / a0).toFloat()
+        val b1 = ((-2.0 * cw) / a0).toFloat()
+        val b2 = ((1.0 - alpha * a) / a0).toFloat()
+        val a1 = ((-2.0 * cw) / a0).toFloat()
+        val a2 = ((1.0 - alpha / a) / a0).toFloat()
+        return Biquad(gainDb, b0, b1, b2, a1, a2)
+    }
+
+    private class Biquad(
+        val gainDb: Float,
+        private val b0: Float,
+        private val b1: Float,
+        private val b2: Float,
+        private val a1: Float,
+        private val a2: Float,
+    ) {
+        fun process(x: Float, state: FloatArray, off: Int): Float {
+            val y = b0 * x + b1 * state[off] + b2 * state[off + 1] - a1 * state[off + 2] - a2 * state[off + 3]
+            state[off + 1] = state[off]
+            state[off] = x
+            state[off + 3] = state[off + 2]
+            state[off + 2] = y
+            return y
+        }
+
+        companion object {
+            fun flat() = Biquad(0f, 1f, 0f, 0f, 0f, 0f)
+        }
+    }
+}
