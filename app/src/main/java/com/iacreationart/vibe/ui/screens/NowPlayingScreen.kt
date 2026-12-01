@@ -15,6 +15,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -78,9 +79,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
@@ -148,24 +149,6 @@ fun NowPlayingScreen(
                 ),
             ),
     ) {
-        AsyncImage(
-            model = song?.albumId?.takeIf { it > 0 }?.let { albumArtUri(it) },
-            contentDescription = null,
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    scaleX = 1.35f
-                    scaleY = 1.35f
-                }
-                .blur(56.dp),
-            contentScale = ContentScale.Crop,
-            alpha = 0.85f,
-        )
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.6f)),
-        )
         Column(
             Modifier
                 .fillMaxSize()
@@ -423,16 +406,21 @@ private fun SeekBar(
 ) {
     var userSeeking by remember { mutableStateOf(false) }
     var dragValue by remember { mutableStateOf(0f) }
-    val sliderValue = if (userSeeking) {
+    val targetValue = if (userSeeking) {
         dragValue
     } else if (durationMs > 0) {
         positionMs.toFloat() / durationMs
     } else {
         0f
     }
+    val animatedValue by animateFloatAsState(
+        targetValue = targetValue.coerceIn(0f, 1f),
+        animationSpec = if (userSeeking) snap() else tween(230, easing = LinearEasing),
+        label = "seekProgress",
+    )
 
     Slider(
-        value = sliderValue.coerceIn(0f, 1f),
+        value = animatedValue,
         onValueChange = {
             userSeeking = true
             dragValue = it
@@ -475,6 +463,14 @@ private fun TransportRow(
     onToggleLyrics: () -> Unit,
     onToggleQueue: () -> Unit,
 ) {
+    val pulse by animateFloatAsState(
+        targetValue = 1f + VisualizerState.bassEnergy * 0.14f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = 900f,
+        ),
+        label = "playPulse",
+    )
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceEvenly,
@@ -516,6 +512,10 @@ private fun TransportRow(
                 onClick = { player.toggle() },
                 modifier = Modifier
                     .size(64.dp)
+                    .graphicsLayer {
+                        scaleX = pulse
+                        scaleY = pulse
+                    }
                     .background(accentColor, RoundedCornerShape(50)),
             ) {
                 Icon(
@@ -636,7 +636,7 @@ private fun PanelHost(
             PlayerPanel.QUEUE -> QueuePanel(player, contentColor, accentColor, highlightColor)
             PlayerPanel.LYRICS -> Unit
             PlayerPanel.EQ -> EqualizerPanel(contentColor)
-            PlayerPanel.VISUALS -> VisualsPanel(accentColor, highlightColor, contentColor)
+            PlayerPanel.VISUALS -> VisualsPanel(player, accentColor, highlightColor, contentColor)
         }
     }
 }
@@ -901,6 +901,7 @@ private fun EqualizerPanel(contentColor: Color) {
 
 @Composable
 private fun VisualsPanel(
+    player: PlayerViewModel,
     accentColor: Color,
     highlightColor: Color,
     contentColor: Color,
@@ -949,7 +950,7 @@ private fun VisualsPanel(
     }
 
     SpectrumCanvas(
-        isPlaying = true,
+        isPlaying = player.isPlaying,
         accentColor = accentColor,
         highlightColor = highlightColor,
         modifier = Modifier.fillMaxSize(),
@@ -970,9 +971,31 @@ private fun SpectrumCanvas(
         animationSpec = infiniteRepeatable(tween(3200, easing = LinearEasing), RepeatMode.Restart),
         label = "idlePhase",
     )
+    val display = remember { Array(VisualizerState.BAR_COUNT) { Animatable(0.04f) } }
+    LaunchedEffect(Unit) {
+        while (true) {
+            withFrameNanos { }
+            val magnitudes = VisualizerState.magnitudes
+            for (i in 0 until VisualizerState.BAR_COUNT) {
+                val target = if (VisualizerState.running) {
+                    magnitudes.getOrElse(i) { 0f }.coerceIn(0f, 1f)
+                } else if (isPlaying) {
+                    (0.28f + 0.2f * sin(idlePhase + i * 0.55f)).coerceIn(0.05f, 0.5f)
+                } else {
+                    0.04f
+                }
+                val current = display[i].value
+                val next = if (target > current) {
+                    current + (target - current) * 0.5f
+                } else {
+                    current + (target - current) * 0.84f
+                }
+                display[i].snapTo(next)
+            }
+        }
+    }
     Canvas(modifier) {
         val bars = VisualizerState.BAR_COUNT
-        val magnitudes = VisualizerState.magnitudes
         val gap = 2.dp.toPx()
         val barWidth = (size.width - gap * (bars - 1)) / bars
         val brush = Brush.verticalGradient(
@@ -981,13 +1004,7 @@ private fun SpectrumCanvas(
             endY = size.height,
         )
         for (i in 0 until bars) {
-            val value = if (VisualizerState.running) {
-                magnitudes.getOrElse(i) { 0f }
-            } else if (isPlaying) {
-                (0.28f + 0.2f * sin(idlePhase + i * 0.55f)).coerceIn(0.05f, 0.5f)
-            } else {
-                0.04f
-            }
+            val value = display[i].value
             val barHeight = (value.coerceIn(0f, 1f) * size.height).coerceAtLeast(2.dp.toPx())
             drawRoundRect(
                 brush = brush,

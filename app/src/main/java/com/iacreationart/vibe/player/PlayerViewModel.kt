@@ -130,7 +130,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             viewModelScope.launch {
                 while (isActive) {
                     positionMs = controller?.currentPosition?.coerceAtLeast(0) ?: 0L
-                    delay(500)
+                    delay(250)
                 }
             }
         } else {

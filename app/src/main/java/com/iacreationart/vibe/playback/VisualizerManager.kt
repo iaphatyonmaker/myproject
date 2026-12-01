@@ -16,10 +16,13 @@ object VisualizerState {
         private set
     var running by mutableStateOf(false)
         private set
+    var bassEnergy by mutableStateOf(0f)
+        private set
 
-    internal fun publish(values: FloatArray, active: Boolean) {
+    internal fun publish(values: FloatArray, active: Boolean, bass: Float = 0f) {
         magnitudes = values
         running = active
+        bassEnergy = bass
     }
 }
 
@@ -29,22 +32,26 @@ class VisualizerManager private constructor() {
         val shared = VisualizerManager()
         private const val DECAY = 0.76f
         private const val NORMALIZATION = 96.0
+        private const val BASS_BARS = 8
+        private const val BASS_DECAY = 0.82f
     }
 
     private var visualizer: Visualizer? = null
     private var previous = FloatArray(VisualizerState.BAR_COUNT)
+    private var previousBass = 0f
 
     fun start(audioSessionId: Int) {
         stop()
         if (audioSessionId <= 0) return
+        previousBass = 0f
         val viz = try {
             Visualizer(audioSessionId)
         } catch (_: Throwable) {
             VisualizerState.publish(FloatArray(VisualizerState.BAR_COUNT), false)
             return
         }
-        val rate = runCatching { Visualizer.getMaxCaptureRate() / 2 }
-            .getOrElse { 10_000 }
+        val rate = runCatching { Visualizer.getMaxCaptureRate() }
+            .getOrElse { 20_000 }
         try {
             viz.setDataCaptureListener(
                 object : Visualizer.OnDataCaptureListener {
@@ -83,6 +90,7 @@ class VisualizerManager private constructor() {
         }
         visualizer = null
         previous = FloatArray(VisualizerState.BAR_COUNT)
+        previousBass = 0f
         VisualizerState.publish(FloatArray(VisualizerState.BAR_COUNT), false)
     }
 
@@ -106,6 +114,11 @@ class VisualizerManager private constructor() {
         }
         val smoothed = FloatArray(bars) { i -> maxOf(out[i], previous[i] * DECAY) }
         previous = smoothed
-        VisualizerState.publish(smoothed, true)
+        var bassSum = 0.0
+        for (i in 0 until BASS_BARS.coerceAtMost(bars)) bassSum += smoothed[i]
+        val bass = (bassSum / BASS_BARS).toFloat()
+        val thump = maxOf(bass, previousBass * BASS_DECAY)
+        previousBass = thump
+        VisualizerState.publish(smoothed, true, thump)
     }
 }
