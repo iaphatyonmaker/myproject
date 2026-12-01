@@ -19,6 +19,8 @@ object ParametricEqState {
     val bandLabels = listOf("31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k")
     var enabled by mutableStateOf(false)
     var gains by mutableStateOf(FloatArray(BAND_COUNT))
+    var freqs by mutableStateOf(floatArrayOf(31f, 62f, 125f, 250f, 500f, 1000f, 2000f, 4000f, 8000f, 16000f))
+    var qs by mutableStateOf(FloatArray(BAND_COUNT) { 1.1f })
 }
 
 class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
@@ -28,10 +30,12 @@ class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
         private const val PREFS = "vibe_eq"
         private const val KEY_ENABLED = "peq.enabled"
         private const val KEY_GAINS = "peq.gains"
-        private val BAND_FREQUENCIES = floatArrayOf(
+        private val DEFAULT_FREQS = floatArrayOf(
             31f, 62f, 125f, 250f, 500f, 1000f, 2000f, 4000f, 8000f, 16000f,
         )
-        private const val Q = 1.1f
+        private const val DEFAULT_Q = 1.1f
+        private const val KEY_FREQS = "peq.freqs"
+        private const val KEY_QS = "peq.qs"
     }
 
     private var prefs: android.content.SharedPreferences? = null
@@ -56,6 +60,18 @@ class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
         if (saved != null && saved.size == ParametricEqState.BAND_COUNT) {
             ParametricEqState.gains = saved.toFloatArray()
         }
+        val savedFreqs = p.getString(KEY_FREQS, null)
+            ?.split(",")
+            ?.mapNotNull { it.toFloatOrNull() }
+        if (savedFreqs != null && savedFreqs.size == ParametricEqState.BAND_COUNT) {
+            ParametricEqState.freqs = savedFreqs.toFloatArray()
+        }
+        val savedQs = p.getString(KEY_QS, null)
+            ?.split(",")
+            ?.mapNotNull { it.toFloatOrNull() }
+        if (savedQs != null && savedQs.size == ParametricEqState.BAND_COUNT) {
+            ParametricEqState.qs = savedQs.toFloatArray()
+        }
         recompute()
     }
 
@@ -74,6 +90,32 @@ class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
         prefs?.edit()?.putString(KEY_GAINS, updated.joinToString(",") { "%.2f".format(it) })?.apply()
     }
 
+    fun setBandFrequency(band: Int, hz: Float) {
+        if (band !in 0 until ParametricEqState.BAND_COUNT) return
+        val updated = ParametricEqState.freqs.copyOf()
+        updated[band] = hz.coerceIn(20f, 20000f)
+        ParametricEqState.freqs = updated
+        recompute()
+        prefs?.edit()?.putString(KEY_FREQS, updated.joinToString(",") { "%.1f".format(it) })?.apply()
+    }
+
+    fun setBandQ(band: Int, q: Float) {
+        if (band !in 0 until ParametricEqState.BAND_COUNT) return
+        val updated = ParametricEqState.qs.copyOf()
+        updated[band] = q.coerceIn(0.4f, 4f)
+        ParametricEqState.qs = updated
+        recompute()
+        prefs?.edit()?.putString(KEY_QS, updated.joinToString(",") { "%.2f".format(it) })?.apply()
+    }
+
+    fun applyPreset(presetGains: FloatArray) {
+        if (presetGains.size != ParametricEqState.BAND_COUNT) return
+        val updated = presetGains.copyOf()
+        ParametricEqState.gains = updated
+        recompute()
+        prefs?.edit()?.putString(KEY_GAINS, updated.joinToString(",") { "%.2f".format(it) })?.apply()
+    }
+
     private fun updateActive() {
         active = ParametricEqState.enabled && coeffs.any { it.gainDb != 0f }
     }
@@ -81,7 +123,12 @@ class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
     private fun recompute() {
         coeffs = if (sampleRate > 0) {
             Array(ParametricEqState.BAND_COUNT) { b ->
-                peaking(BAND_FREQUENCIES[b], ParametricEqState.gains[b], Q, sampleRate)
+                peaking(
+                    ParametricEqState.freqs[b],
+                    ParametricEqState.gains[b],
+                    ParametricEqState.qs[b],
+                    sampleRate,
+                )
             }
         } else {
             Array(ParametricEqState.BAND_COUNT) { Biquad.flat() }

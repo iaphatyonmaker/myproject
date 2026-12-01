@@ -32,6 +32,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -137,6 +138,8 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.ln
+import kotlin.math.pow
 import kotlin.math.sin
 
 private enum class PlayerPanel { QUEUE, LYRICS, EQ, VISUALS, TEMPO, SLEEP }
@@ -1038,12 +1041,56 @@ private fun EqualizerPanel(
                 onCheckedChange = { ParametricEqProcessor.shared.setEnabled(it) },
             )
         }
+        var selectedBand by remember { mutableStateOf(0) }
+        val presets = listOf(
+            stringResource(R.string.preset_flat) to floatArrayOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f),
+            stringResource(R.string.preset_rock) to floatArrayOf(5f, 4f, 2f, 0f, -1f, 0f, 2f, 4f, 5f, 5f),
+            stringResource(R.string.preset_pop) to floatArrayOf(2f, 1f, 0f, -1f, 0f, 2f, 3f, 4f, 3f, 1f),
+            stringResource(R.string.preset_jazz) to floatArrayOf(3f, 2f, 1f, 2f, -1f, -1f, 0f, 1f, 3f, 4f),
+            stringResource(R.string.preset_vocal) to floatArrayOf(-2f, -2f, -1f, 1f, 3f, 4f, 4f, 3f, 1f, 0f),
+            stringResource(R.string.preset_bass) to floatArrayOf(7f, 6f, 5f, 3f, 1f, 0f, 0f, 0f, 0f, 0f),
+            stringResource(R.string.preset_electronic) to floatArrayOf(5f, 4f, 1f, 0f, -2f, 1f, 0f, 2f, 4f, 5f),
+        )
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            presets.forEach { (name, presetGains) ->
+                Text(
+                    text = name,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = contentColor,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(accentColor.copy(alpha = 0.18f))
+                        .clickable { ParametricEqProcessor.shared.applyPreset(presetGains) }
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            ParametricEqState.bandLabels.forEachIndexed { index, label ->
+                FilterChip(
+                    selected = index == selectedBand,
+                    onClick = { selectedBand = index },
+                    label = { Text(label) },
+                )
+            }
+        }
         ParametricEqState.gains.forEachIndexed { index, db ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = ParametricEqState.bandLabels.getOrElse(index) { "$index" },
                     style = MaterialTheme.typography.labelSmall,
-                    color = contentColor.copy(alpha = 0.7f),
+                    color = if (index == selectedBand) highlightColor else contentColor.copy(alpha = 0.7f),
                     modifier = Modifier.width(44.dp),
                 )
                 Slider(
@@ -1068,6 +1115,66 @@ private fun EqualizerPanel(
                     modifier = Modifier.width(66.dp),
                 )
             }
+        }
+        val bandFreq = ParametricEqState.freqs.getOrElse(selectedBand) { 1000f }
+        val freqT = (ln((bandFreq.coerceAtLeast(20f) / 20.0)) / ln(1000.0)).toFloat().coerceIn(0f, 1f)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stringResource(R.string.eq_freq),
+                style = MaterialTheme.typography.labelSmall,
+                color = contentColor.copy(alpha = 0.7f),
+                modifier = Modifier.width(44.dp),
+            )
+            Slider(
+                value = freqT,
+                onValueChange = { t ->
+                    val hz = (20.0 * 1000.0.pow(t.toDouble())).toFloat()
+                    ParametricEqProcessor.shared.setBandFrequency(selectedBand, hz)
+                },
+                valueRange = 0f..1f,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(34.dp),
+                colors = SliderDefaults.colors(
+                    thumbColor = highlightColor,
+                    activeTrackColor = accentColor,
+                    inactiveTrackColor = contentColor.copy(alpha = 0.25f),
+                ),
+            )
+            Text(
+                text = formatHz(bandFreq),
+                style = MaterialTheme.typography.labelSmall,
+                color = contentColor.copy(alpha = 0.7f),
+                modifier = Modifier.width(66.dp),
+            )
+        }
+        val bandQ = ParametricEqState.qs.getOrElse(selectedBand) { 1.1f }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stringResource(R.string.eq_q),
+                style = MaterialTheme.typography.labelSmall,
+                color = contentColor.copy(alpha = 0.7f),
+                modifier = Modifier.width(44.dp),
+            )
+            Slider(
+                value = bandQ,
+                onValueChange = { ParametricEqProcessor.shared.setBandQ(selectedBand, it) },
+                valueRange = 0.4f..4f,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(34.dp),
+                colors = SliderDefaults.colors(
+                    thumbColor = highlightColor,
+                    activeTrackColor = accentColor,
+                    inactiveTrackColor = contentColor.copy(alpha = 0.25f),
+                ),
+            )
+            Text(
+                text = String.format(Locale.US, "%.1f", bandQ),
+                style = MaterialTheme.typography.labelSmall,
+                color = contentColor.copy(alpha = 0.7f),
+                modifier = Modifier.width(66.dp),
+            )
         }
         Text(
             text = stringResource(R.string.bass_boost),
@@ -1527,3 +1634,10 @@ private fun AuroraBackground(modifier: Modifier = Modifier, baseColor: Color) {
 }
 
 private fun formatDb(db: Float): String = String.format(Locale.US, "%+.1f dB", db)
+
+private fun formatHz(hz: Float): String =
+    if (hz >= 1000f) {
+        String.format(Locale.US, "%.2f kHz", hz / 1000f)
+    } else {
+        String.format(Locale.US, "%.0f Hz", hz)
+    }
