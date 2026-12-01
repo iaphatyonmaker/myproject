@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -27,8 +28,10 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,6 +51,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -90,6 +94,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -98,10 +103,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -120,12 +127,14 @@ import com.iacreationart.vibe.playback.VisualizerManager
 import com.iacreationart.vibe.playback.VisualizerState
 import com.iacreationart.vibe.player.PlayerViewModel
 import com.iacreationart.vibe.ui.components.formatDuration
+import com.iacreationart.vibe.ui.theme.NeonCyan
 import com.iacreationart.vibe.ui.theme.RoyalBlue
 import com.iacreationart.vibe.ui.theme.VividYellow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.sin
 
 private enum class PlayerPanel { QUEUE, LYRICS, EQ, VISUALS, TEMPO, SLEEP }
@@ -147,15 +156,8 @@ fun NowPlayingScreen(
     val highlightColor = VividYellow
     val contentColor = Color.White
 
-    Box(
-        Modifier
-            .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(lerp(RoyalBlue, Color.Black, 0.72f), baseColor),
-                ),
-            ),
-    ) {
+    Box(Modifier.fillMaxSize()) {
+        AuroraBackground(modifier = Modifier.fillMaxSize(), baseColor = baseColor)
         Column(
             Modifier
                 .fillMaxSize()
@@ -186,6 +188,7 @@ fun NowPlayingScreen(
             val density = LocalDensity.current
             val swipeThresholdPx = with(density) { 96.dp.toPx() }
             val scope = rememberCoroutineScope()
+            val haptic = LocalHapticFeedback.current
             val dragX = remember { Animatable(0f) }
             val dragY = remember { Animatable(0f) }
 
@@ -205,8 +208,14 @@ fun NowPlayingScreen(
                             onDragEnd = {
                                 val dragged = dragX.value
                                 when {
-                                    dragged < -swipeThresholdPx -> player.next()
-                                    dragged > swipeThresholdPx -> player.previous()
+                                    dragged < -swipeThresholdPx -> {
+                                        player.next()
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    }
+                                    dragged > swipeThresholdPx -> {
+                                        player.previous()
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    }
                                 }
                                 scope.launch {
                                     dragX.animateTo(
@@ -255,6 +264,28 @@ fun NowPlayingScreen(
                     },
                 contentAlignment = Alignment.Center,
             ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(0.97f)
+                        .aspectRatio(1f)
+                        .graphicsLayer {
+                            translationX = dragX.value
+                            translationY = dragY.value
+                        }
+                        .drawBehind {
+                            val glow = VisualizerState.bassEnergy
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    listOf(
+                                        RoyalBlue.copy(alpha = 0.3f + glow * 0.4f),
+                                        Color.Transparent,
+                                    ),
+                                ),
+                                radius = size.maxDimension / 2f,
+                                center = center,
+                            )
+                        },
+                )
                 if (panel == PlayerPanel.LYRICS) {
                     LyricsPanel(
                         lyrics = player.lyrics,
@@ -277,12 +308,22 @@ fun NowPlayingScreen(
                             .graphicsLayer {
                                 translationX = dragX.value
                                 translationY = dragY.value
+                                rotationY = (dragX.value / 30f).coerceIn(-12f, 12f)
+                                rotationX = (-dragY.value / 30f).coerceIn(-12f, 12f)
+                                cameraDistance = 14 * density
                                 val drift = (kotlin.math.abs(dragX.value) + dragY.value) / 500f
                                 alpha = 1f - drift.coerceIn(0f, 0.55f)
                             }
                             .shadow(32.dp, RoundedCornerShape(36.dp))
                             .clip(RoundedCornerShape(36.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .border(
+                                width = 1.5.dp,
+                                brush = Brush.sweepGradient(
+                                    listOf(RoyalBlue, VividYellow, NeonCyan, RoyalBlue),
+                                ),
+                                shape = RoundedCornerShape(36.dp),
+                            ),
                     ) {
                         AsyncImage(
                             model = song?.albumId?.takeIf { it > 0 }?.let { albumArtUri(it) },
@@ -460,22 +501,71 @@ private fun SeekBar(
         label = "seekProgress",
     )
 
-    Slider(
-        value = animatedValue,
-        onValueChange = {
-            userSeeking = true
-            dragValue = it
-        },
-        onValueChangeFinished = {
-            onSeek((dragValue * durationMs).toLong())
-            userSeeking = false
-        },
-        colors = SliderDefaults.colors(
-            thumbColor = VividYellow,
-            activeTrackColor = accentColor,
-            inactiveTrackColor = contentColor.copy(alpha = 0.25f),
-        ),
-    )
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(30.dp)
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    if (durationMs > 0) {
+                        onSeek((offset.x / size.width * durationMs).toLong())
+                    }
+                }
+            }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        userSeeking = true
+                        dragValue = (change.position.x / size.width).coerceIn(0f, 1f)
+                    },
+                    onDragEnd = {
+                        onSeek((dragValue * durationMs).toLong())
+                        userSeeking = false
+                    },
+                    onDragCancel = {
+                        userSeeking = false
+                    },
+                )
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val trackHeight = 5.dp.toPx()
+            val y = size.height / 2f - trackHeight / 2f
+            val radius = trackHeight / 2f
+            drawRoundRect(
+                color = contentColor.copy(alpha = 0.18f),
+                topLeft = Offset(0f, y),
+                size = Size(size.width, trackHeight),
+                cornerRadius = CornerRadius(radius, radius),
+            )
+            val fillWidth = animatedValue.coerceIn(0f, 1f) * size.width
+            if (fillWidth > 0f) {
+                drawRoundRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(accentColor, highlightColor),
+                        startX = 0f,
+                        endX = fillWidth,
+                    ),
+                    topLeft = Offset(0f, y),
+                    size = Size(fillWidth, trackHeight),
+                    cornerRadius = CornerRadius(radius, radius),
+                )
+            }
+            val thumbX = fillWidth.coerceAtLeast(radius)
+            drawCircle(
+                color = highlightColor.copy(alpha = if (userSeeking) 0.28f else 0.16f),
+                radius = if (userSeeking) 13.dp.toPx() else 9.dp.toPx(),
+                center = Offset(thumbX, size.height / 2f),
+            )
+            drawCircle(
+                color = highlightColor,
+                radius = 6.dp.toPx(),
+                center = Offset(thumbX, size.height / 2f),
+            )
+        }
+    }
     Row(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -504,6 +594,7 @@ private fun TransportRow(
     onToggleLyrics: () -> Unit,
     onToggleQueue: () -> Unit,
 ) {
+    val haptic = LocalHapticFeedback.current
     val pulse by animateFloatAsState(
         targetValue = 1f + VisualizerState.bassEnergy * 0.14f,
         animationSpec = spring(
@@ -550,12 +641,30 @@ private fun TransportRow(
             label = "playPause",
         ) { playing ->
             IconButton(
-                onClick = { player.toggle() },
+                onClick = {
+                    player.toggle()
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                },
                 modifier = Modifier
                     .size(64.dp)
                     .graphicsLayer {
                         scaleX = pulse
                         scaleY = pulse
+                    }
+                    .drawBehind {
+                        val glow = VisualizerState.bassEnergy
+                        if (glow > 0.02f) {
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    listOf(
+                                        VividYellow.copy(alpha = 0.4f * glow),
+                                        Color.Transparent,
+                                    ),
+                                ),
+                                radius = size.maxDimension * (1.05f + glow * 0.6f),
+                                center = center,
+                            )
+                        }
                     }
                     .background(accentColor, RoundedCornerShape(50)),
             ) {
@@ -624,10 +733,16 @@ private fun PanelTabs(
     ) {
         tabs.forEach { (target, label) ->
             val active = target == selected
+            val tabBg by animateColorAsState(
+                targetValue = if (active) accentColor.copy(alpha = 0.22f) else Color.Transparent,
+                animationSpec = tween(220),
+                label = "tabBg",
+            )
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .clip(RoundedCornerShape(12.dp))
+                    .background(tabBg)
                     .clickable { onSelect(target) }
                     .padding(horizontal = 18.dp, vertical = 5.dp),
             ) {
@@ -1340,11 +1455,62 @@ private fun SpectrumCanvas(
     }
 }
 
-private fun lerp(start: Color, stop: Color, fraction: Float): Color = Color(
-    red = start.red + (stop.red - start.red) * fraction,
-    green = start.green + (stop.green - start.green) * fraction,
-    blue = start.blue + (stop.blue - start.blue) * fraction,
-    alpha = start.alpha + (stop.alpha - start.alpha) * fraction,
-)
+@Composable
+private fun AuroraBackground(modifier: Modifier = Modifier, baseColor: Color) {
+    val transition = rememberInfiniteTransition(label = "aurora")
+    val phase1 by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(9000, easing = LinearEasing), RepeatMode.Restart),
+        label = "auroraPhase1",
+    )
+    val phase2 by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(13000, easing = LinearEasing), RepeatMode.Restart),
+        label = "auroraPhase2",
+    )
+    Canvas(modifier) {
+        drawRect(baseColor)
+        fun blob(centerX: Float, centerY: Float, radius: Float, color: Color) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(color, Color.Transparent),
+                    center = Offset(centerX, centerY),
+                    radius = radius,
+                ),
+                radius = radius,
+                center = Offset(centerX, centerY),
+            )
+        }
+        val w = size.width
+        val h = size.height
+        blob(
+            w * (0.3f + 0.12f * sin(phase1)),
+            h * (0.22f + 0.06f * cos(phase1)),
+            w * 0.55f,
+            RoyalBlue.copy(alpha = 0.30f),
+        )
+        blob(
+            w * (0.75f + 0.1f * sin(phase2 + 1.5f)),
+            h * (0.42f + 0.08f * cos(phase2)),
+            w * 0.5f,
+            VividYellow.copy(alpha = 0.14f),
+        )
+        blob(
+            w * (0.5f + 0.14f * sin(phase1 * 0.7f + 2.5f)),
+            h * (0.82f + 0.05f * sin(phase2)),
+            w * 0.6f,
+            NeonCyan.copy(alpha = 0.12f),
+        )
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(Color.Transparent, baseColor.copy(alpha = 0.55f)),
+                startY = h * 0.55f,
+                endY = h,
+            ),
+        )
+    }
+}
 
 private fun formatDb(db: Float): String = String.format(Locale.US, "%+.1f dB", db)
