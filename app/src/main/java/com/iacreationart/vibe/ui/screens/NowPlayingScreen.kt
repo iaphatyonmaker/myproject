@@ -95,7 +95,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -314,7 +313,6 @@ fun NowPlayingScreen(
                                 val drift = (kotlin.math.abs(dragX.value) + dragY.value) / 500f
                                 alpha = 1f - drift.coerceIn(0f, 0.55f)
                             }
-                            .shadow(32.dp, RoundedCornerShape(36.dp))
                             .clip(RoundedCornerShape(36.dp))
                             .background(MaterialTheme.colorScheme.surfaceVariant)
                             .border(
@@ -338,9 +336,8 @@ fun NowPlayingScreen(
                                     Brush.radialGradient(
                                         colorStops = arrayOf(
                                             0f to Color.Transparent,
-                                            0.62f to Color.Transparent,
-                                            0.86f to Color.Black.copy(alpha = 0.18f),
-                                            1f to baseColor,
+                                            0.7f to Color.Transparent,
+                                            1f to baseColor.copy(alpha = 0.55f),
                                         ),
                                     ),
                                 ),
