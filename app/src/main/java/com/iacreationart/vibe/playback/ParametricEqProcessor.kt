@@ -149,7 +149,9 @@ class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
         inputAudioFormat: AudioProcessor.AudioFormat,
     ): AudioProcessor.AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT &&
-            inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT
+            inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT &&
+            inputAudioFormat.encoding != C.ENCODING_PCM_24BIT &&
+            inputAudioFormat.encoding != C.ENCODING_PCM_32BIT
         ) {
             throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
         }
@@ -165,6 +167,15 @@ class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
         val outputBuffer = replaceOutputBuffer(remaining)
         if (!active || sampleRate <= 0 || channelCount <= 0) {
             outputBuffer.put(inputBuffer)
+            outputBuffer.flip()
+            return
+        }
+        if (inputAudioFormat.encoding != C.ENCODING_PCM_FLOAT &&
+            inputAudioFormat.encoding != C.ENCODING_PCM_16BIT
+        ) {
+            outputBuffer.put(inputBuffer)
+            outputBuffer.flip()
+            inputBuffer.position(inputBuffer.limit())
             return
         }
         if (inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) {
