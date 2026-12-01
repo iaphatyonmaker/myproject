@@ -13,11 +13,13 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.pow
 import kotlin.math.sin
+import kotlin.random.Random
 
 object ParametricEqState {
     const val BAND_COUNT = 10
     val bandLabels = listOf("31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k")
     var enabled by mutableStateOf(false)
+    var dither by mutableStateOf(false)
     var gains by mutableStateOf(FloatArray(BAND_COUNT))
     var freqs by mutableStateOf(floatArrayOf(31f, 62f, 125f, 250f, 500f, 1000f, 2000f, 4000f, 8000f, 16000f))
     var qs by mutableStateOf(FloatArray(BAND_COUNT) { 1.1f })
@@ -29,6 +31,7 @@ class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
         val shared = ParametricEqProcessor()
         private const val PREFS = "vibe_eq"
         private const val KEY_ENABLED = "peq.enabled"
+        private const val KEY_DITHER = "peq.dither"
         private const val KEY_GAINS = "peq.gains"
         private val DEFAULT_FREQS = floatArrayOf(
             31f, 62f, 125f, 250f, 500f, 1000f, 2000f, 4000f, 8000f, 16000f,
@@ -54,6 +57,7 @@ class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
         prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val p = prefs ?: return
         ParametricEqState.enabled = p.getBoolean(KEY_ENABLED, false)
+        ParametricEqState.dither = p.getBoolean(KEY_DITHER, false)
         val saved = p.getString(KEY_GAINS, null)
             ?.split(",")
             ?.mapNotNull { it.toFloatOrNull() }
@@ -79,6 +83,11 @@ class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
         ParametricEqState.enabled = value
         updateActive()
         prefs?.edit()?.putBoolean(KEY_ENABLED, value)?.apply()
+    }
+
+    fun setDither(value: Boolean) {
+        ParametricEqState.dither = value
+        prefs?.edit()?.putBoolean(KEY_DITHER, value)?.apply()
     }
 
     fun setBandGain(band: Int, db: Float) {
@@ -177,14 +186,20 @@ class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
             while (i < n) {
                 for (ch in 0 until channelCount) {
                     val x = inShorts.get(i).toInt() / 32768f
-                    val y = processSample(x, ch).coerceIn(-1f, 1f)
-                    outShorts.put(i, (y * 32767f).toInt().toShort())
+                    var y = processSample(x, ch)
+                    if (ParametricEqState.dither) {
+                        y += tpdf()
+                    }
+                    outShorts.put(i, (y.coerceIn(-1f, 1f) * 32767f).toInt().toShort())
                     i++
                 }
             }
         }
         inputBuffer.position(inputBuffer.limit())
     }
+
+    private fun tpdf(): Float =
+        (Random.nextDouble() - Random.nextDouble()).toFloat() / 32768f
 
     private fun processSample(x: Float, channel: Int): Float {
         var y = x

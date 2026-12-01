@@ -1176,6 +1176,21 @@ private fun EqualizerPanel(
                 modifier = Modifier.width(66.dp),
             )
         }
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.eq_dither),
+                style = MaterialTheme.typography.labelSmall,
+                color = contentColor.copy(alpha = 0.7f),
+                modifier = Modifier.weight(1f),
+            )
+            Switch(
+                checked = ParametricEqState.dither,
+                onCheckedChange = { ParametricEqProcessor.shared.setDither(it) },
+            )
+        }
         Text(
             text = stringResource(R.string.bass_boost),
             style = MaterialTheme.typography.labelMedium,
