@@ -77,16 +77,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -111,6 +114,7 @@ import com.iacreationart.vibe.player.PlayerViewModel
 import com.iacreationart.vibe.ui.components.formatDuration
 import com.iacreationart.vibe.ui.theme.RoyalBlue
 import com.iacreationart.vibe.ui.theme.VividYellow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.PI
@@ -124,7 +128,7 @@ fun NowPlayingScreen(
     onBack: () -> Unit,
 ) {
     val song = player.currentSong
-    var panel by remember { mutableStateOf(PlayerPanel.QUEUE) }
+    var panel by remember { mutableStateOf<PlayerPanel?>(null) }
 
     LaunchedEffect(song) {
         if (song != null) player.loadLyrics(song)
@@ -200,11 +204,7 @@ fun NowPlayingScreen(
                     .weight(1f)
                     .fillMaxWidth()
                     .clickable {
-                        panel = if (panel == PlayerPanel.LYRICS) {
-                            PlayerPanel.QUEUE
-                        } else {
-                            PlayerPanel.LYRICS
-                        }
+                        panel = if (panel == PlayerPanel.LYRICS) null else PlayerPanel.LYRICS
                     }
                     .pointerInput(Unit) {
                         detectHorizontalDragGestures(
@@ -361,11 +361,21 @@ fun NowPlayingScreen(
                 contentColor = contentColor,
                 accentColor = accentColor,
                 highlightColor = highlightColor,
+                lyricsActive = panel == PlayerPanel.LYRICS,
+                queueActive = panel == PlayerPanel.QUEUE,
+                onToggleLyrics = {
+                    panel = if (panel == PlayerPanel.LYRICS) null else PlayerPanel.LYRICS
+                },
+                onToggleQueue = {
+                    panel = if (panel == PlayerPanel.QUEUE) null else PlayerPanel.QUEUE
+                },
             )
 
             Spacer(Modifier.height(6.dp))
 
-            val showBottomPanel = panel != PlayerPanel.LYRICS
+            val showBottomPanel = panel == PlayerPanel.QUEUE ||
+                panel == PlayerPanel.EQ ||
+                panel == PlayerPanel.VISUALS
             val panelHeight by animateDpAsState(
                 targetValue = if (showBottomPanel) 215.dp else 0.dp,
                 animationSpec = tween(280),
@@ -374,11 +384,12 @@ fun NowPlayingScreen(
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(panelHeight),
+                    .height(panelHeight)
+                    .clipToBounds(),
             ) {
                 if (showBottomPanel) {
                     PanelHost(
-                        panel = panel,
+                        panel = panel ?: PlayerPanel.QUEUE,
                         player = player,
                         accentColor = accentColor,
                         highlightColor = highlightColor,
@@ -391,7 +402,7 @@ fun NowPlayingScreen(
 
             PanelTabs(
                 selected = panel,
-                onSelect = { panel = it },
+                onSelect = { target -> panel = if (panel == target) null else target },
                 accentColor = accentColor,
                 highlightColor = highlightColor,
                 contentColor = contentColor,
@@ -459,6 +470,10 @@ private fun TransportRow(
     contentColor: Color,
     accentColor: Color,
     highlightColor: Color,
+    lyricsActive: Boolean,
+    queueActive: Boolean,
+    onToggleLyrics: () -> Unit,
+    onToggleQueue: () -> Unit,
 ) {
     Row(
         Modifier.fillMaxWidth(),
@@ -470,6 +485,7 @@ private fun TransportRow(
                 Icons.Rounded.Shuffle,
                 contentDescription = stringResource(R.string.shuffle),
                 tint = if (player.shuffleEnabled) highlightColor else contentColor.copy(alpha = 0.45f),
+                modifier = Modifier.size(24.dp),
             )
         }
         IconButton(onClick = { player.previous() }) {
@@ -477,7 +493,15 @@ private fun TransportRow(
                 Icons.Rounded.SkipPrevious,
                 contentDescription = stringResource(R.string.previous),
                 tint = contentColor,
-                modifier = Modifier.size(40.dp),
+                modifier = Modifier.size(36.dp),
+            )
+        }
+        IconButton(onClick = onToggleLyrics, modifier = Modifier.size(40.dp)) {
+            Icon(
+                Icons.Rounded.Subtitles,
+                contentDescription = stringResource(R.string.lyrics),
+                tint = if (lyricsActive) highlightColor else contentColor.copy(alpha = 0.5f),
+                modifier = Modifier.size(22.dp),
             )
         }
         AnimatedContent(
@@ -491,23 +515,31 @@ private fun TransportRow(
             IconButton(
                 onClick = { player.toggle() },
                 modifier = Modifier
-                    .size(72.dp)
+                    .size(64.dp)
                     .background(accentColor, RoundedCornerShape(50)),
             ) {
                 Icon(
                     imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = stringResource(R.string.play_pause),
                     tint = Color.White,
-                    modifier = Modifier.size(42.dp),
+                    modifier = Modifier.size(38.dp),
                 )
             }
+        }
+        IconButton(onClick = onToggleQueue, modifier = Modifier.size(40.dp)) {
+            Icon(
+                Icons.Rounded.QueueMusic,
+                contentDescription = stringResource(R.string.queue),
+                tint = if (queueActive) highlightColor else contentColor.copy(alpha = 0.5f),
+                modifier = Modifier.size(22.dp),
+            )
         }
         IconButton(onClick = { player.next() }) {
             Icon(
                 Icons.Rounded.SkipNext,
                 contentDescription = stringResource(R.string.next),
                 tint = contentColor,
-                modifier = Modifier.size(40.dp),
+                modifier = Modifier.size(36.dp),
             )
         }
         IconButton(onClick = { player.cycleRepeat() }) {
@@ -523,6 +555,7 @@ private fun TransportRow(
                 } else {
                     highlightColor
                 },
+                modifier = Modifier.size(24.dp),
             )
         }
     }
@@ -530,22 +563,20 @@ private fun TransportRow(
 
 @Composable
 private fun PanelTabs(
-    selected: PlayerPanel,
+    selected: PlayerPanel?,
     onSelect: (PlayerPanel) -> Unit,
     accentColor: Color,
     highlightColor: Color,
     contentColor: Color,
 ) {
     val tabs = listOf(
-        PlayerPanel.QUEUE to stringResource(R.string.queue),
-        PlayerPanel.LYRICS to stringResource(R.string.lyrics),
         PlayerPanel.EQ to stringResource(R.string.equalizer),
         PlayerPanel.VISUALS to stringResource(R.string.tab_visuals),
     )
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(top = 4.dp),
+            .padding(top = 2.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
     ) {
         tabs.forEach { (target, label) ->
@@ -555,7 +586,7 @@ private fun PanelTabs(
                 modifier = Modifier
                     .clip(RoundedCornerShape(12.dp))
                     .clickable { onSelect(target) }
-                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                    .padding(horizontal = 18.dp, vertical = 5.dp),
             ) {
                 Icon(
                     imageVector = when (target) {
@@ -566,7 +597,7 @@ private fun PanelTabs(
                     },
                     contentDescription = label,
                     tint = if (active) highlightColor else contentColor.copy(alpha = 0.5f),
-                    modifier = Modifier.size(24.dp),
+                    modifier = Modifier.size(20.dp),
                 )
                 Text(
                     text = label,
@@ -681,24 +712,37 @@ private fun LyricsPanel(
             -1
         }
     }
+    var followLyrics by remember { mutableStateOf(true) }
+    var programmaticScroll by remember { mutableStateOf(false) }
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
+            if (scrolling) {
+                if (!programmaticScroll) followLyrics = false
+            } else if (!followLyrics) {
+                delay(3500)
+                followLyrics = true
+            }
+        }
+    }
     LaunchedEffect(activeIndex, lyrics) {
-        if (activeIndex < 0) return@LaunchedEffect
+        if (activeIndex < 0 || !followLyrics) return@LaunchedEffect
         val viewportHeight = listState.layoutInfo.viewportSize.height
         if (viewportHeight <= 0) return@LaunchedEffect
         val itemSize = listState.layoutInfo.visibleItemsInfo
             .firstOrNull { it.index == activeIndex }?.size
-        if (itemSize != null) {
-            listState.animateScrollToItem(activeIndex, -(viewportHeight - itemSize) / 2)
-        } else {
-            listState.scrollToItem(activeIndex)
+        programmaticScroll = true
+        try {
+            if (itemSize != null) {
+                listState.animateScrollToItem(activeIndex, -(viewportHeight - itemSize) / 2)
+            } else {
+                listState.scrollToItem(activeIndex)
+            }
+        } finally {
+            programmaticScroll = false
         }
     }
 
-    BoxWithConstraints(
-        modifier
-            .clip(RoundedCornerShape(20.dp))
-            .background(Color.Black.copy(alpha = 0.25f)),
-    ) {
+    BoxWithConstraints(modifier) {
         if (lyrics == null) {
             Text(
                 text = stringResource(R.string.no_lyrics),
@@ -726,11 +770,16 @@ private fun LyricsPanel(
                     )
                     Text(
                         text = line.text,
-                        style = if (active) {
+                        style = (if (active) {
                             MaterialTheme.typography.titleLarge
                         } else {
                             MaterialTheme.typography.bodyLarge
-                        },
+                        }).copy(
+                            shadow = Shadow(
+                                color = Color.Black.copy(alpha = 0.65f),
+                                blurRadius = 14f,
+                            ),
+                        ),
                         color = if (active) {
                             Color.White
                         } else {
