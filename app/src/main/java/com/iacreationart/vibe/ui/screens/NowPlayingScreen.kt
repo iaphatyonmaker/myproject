@@ -1,5 +1,26 @@
 package com.iacreationart.vibe.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,25 +38,26 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
@@ -50,14 +72,19 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.media3.common.Player
 import androidx.palette.graphics.Palette
 import coil.compose.AsyncImage
@@ -68,12 +95,19 @@ import com.iacreationart.vibe.R
 import com.iacreationart.vibe.ThemeState
 import com.iacreationart.vibe.data.Lyrics
 import com.iacreationart.vibe.data.albumArtUri
+import com.iacreationart.vibe.playback.AudioSessionState
 import com.iacreationart.vibe.playback.EqualizerManager
 import com.iacreationart.vibe.playback.EqualizerState
+import com.iacreationart.vibe.playback.VisualizerManager
+import com.iacreationart.vibe.playback.VisualizerState
 import com.iacreationart.vibe.player.PlayerViewModel
 import com.iacreationart.vibe.ui.components.formatDuration
 import com.iacreationart.vibe.ui.theme.NeonViolet
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.sin
+
+private enum class PlayerPanel { QUEUE, LYRICS, EQ, VISUALS }
 
 @Composable
 fun NowPlayingScreen(
@@ -83,9 +117,7 @@ fun NowPlayingScreen(
     val song = player.currentSong
     val context = LocalContext.current
     var accent by remember { mutableStateOf<Color?>(null) }
-    var showQueue by remember { mutableStateOf(false) }
-    var showEqualizer by remember { mutableStateOf(false) }
-    var showLyrics by remember { mutableStateOf(false) }
+    var panel by remember { mutableStateOf(PlayerPanel.QUEUE) }
 
     LaunchedEffect(song) {
         if (song != null) player.loadLyrics(song)
@@ -110,23 +142,29 @@ fun NowPlayingScreen(
         }
     }
 
+    val animatedAccent by animateColorAsState(
+        targetValue = accent ?: NeonViolet,
+        animationSpec = tween(600),
+        label = "accent",
+    )
     val baseColor = MaterialTheme.colorScheme.background
-    val topColor = accent
-        ?.let { lerp(it, Color.Black, 0.45f) }
-        ?: MaterialTheme.colorScheme.surfaceVariant
+    val topColor = if (accent != null) {
+        lerp(animatedAccent, Color.Black, 0.55f)
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant
+    }
     val contentColor = Color.White
+    val accentColor = animatedAccent
 
     Box(
         Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(colors = listOf(topColor, baseColor)),
-            ),
+            .background(Brush.verticalGradient(colors = listOf(topColor, baseColor))),
     ) {
         Column(
             Modifier
                 .fillMaxSize()
-                .padding(24.dp),
+                .padding(horizontal = 20.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Row(
@@ -142,202 +180,370 @@ fun NowPlayingScreen(
                 }
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = stringResource(R.string.now_playing),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = contentColor,
-                )
-            }
-
-            Spacer(Modifier.weight(0.6f))
-
-            if (showLyrics) {
-                LyricsPanel(
-                    lyrics = player.lyrics,
-                    positionMs = player.positionMs,
-                    modifier = Modifier
-                        .fillMaxWidth(0.82f)
-                        .aspectRatio(1f),
-                )
-            } else {
-                Box(
-                    Modifier
-                        .fillMaxWidth(0.82f)
-                        .aspectRatio(1f)
-                        .shadow(32.dp, RoundedCornerShape(28.dp))
-                        .clip(RoundedCornerShape(28.dp)),
-                ) {
-                    AsyncImage(
-                        model = song?.albumId?.takeIf { it > 0 }?.let { albumArtUri(it) },
-                        contentDescription = null,
-                        modifier = Modifier.fillMaxSize(),
-                        contentScale = ContentScale.Crop,
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(28.dp))
-
-            Text(
-                text = song?.title ?: "",
-                style = MaterialTheme.typography.titleLarge,
-                color = contentColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = song?.artist?.ifBlank { song.album } ?: "",
-                style = MaterialTheme.typography.bodyMedium,
-                color = contentColor.copy(alpha = 0.7f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-
-            Spacer(Modifier.height(20.dp))
-
-            var userSeeking by remember { mutableStateOf(false) }
-            var dragValue by remember { mutableStateOf(0f) }
-            val sliderValue = if (userSeeking) {
-                dragValue
-            } else if (player.durationMs > 0) {
-                player.positionMs.toFloat() / player.durationMs
-            } else {
-                0f
-            }
-
-            Slider(
-                value = sliderValue.coerceIn(0f, 1f),
-                onValueChange = {
-                    userSeeking = true
-                    dragValue = it
-                },
-                onValueChangeFinished = {
-                    player.seekTo((dragValue * player.durationMs).toLong())
-                    userSeeking = false
-                },
-                colors = SliderDefaults.colors(
-                    thumbColor = contentColor,
-                    activeTrackColor = contentColor,
-                    inactiveTrackColor = contentColor.copy(alpha = 0.3f),
-                ),
-            )
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = formatDuration(player.positionMs),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = contentColor.copy(alpha = 0.7f),
-                )
-                Text(
-                    text = formatDuration(player.durationMs),
-                    style = MaterialTheme.typography.labelSmall,
+                    text = stringResource(R.string.now_playing).uppercase(Locale.getDefault()),
+                    style = MaterialTheme.typography.labelLarge,
                     color = contentColor.copy(alpha = 0.7f),
                 )
             }
 
             Spacer(Modifier.height(8.dp))
 
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                contentAlignment = Alignment.Center,
             ) {
-                IconButton(onClick = { player.setShuffle(!player.shuffleEnabled) }) {
-                    Icon(
-                        Icons.Rounded.Shuffle,
-                        contentDescription = stringResource(R.string.shuffle),
-                        tint = if (player.shuffleEnabled) {
-                            contentColor
-                        } else {
-                            contentColor.copy(alpha = 0.45f)
-                        },
-                    )
+                AnimatedContent(
+                    targetState = song?.id,
+                    transitionSpec = {
+                        (fadeIn(tween(280)) + slideInVertically(tween(280)) { it / 12 }) togetherWith
+                            fadeOut(tween(280))
+                    },
+                    label = "art",
+                ) { _ ->
+                    Box(
+                        Modifier
+                            .fillMaxWidth(0.86f)
+                            .aspectRatio(1f)
+                            .shadow(28.dp, RoundedCornerShape(24.dp))
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                    ) {
+                        AsyncImage(
+                            model = song?.albumId?.takeIf { it > 0 }?.let { albumArtUri(it) },
+                            contentDescription = null,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop,
+                        )
+                    }
                 }
-                IconButton(onClick = { player.previous() }) {
-                    Icon(
-                        Icons.Rounded.SkipPrevious,
-                        contentDescription = stringResource(R.string.previous),
-                        tint = contentColor,
-                        modifier = Modifier.size(40.dp),
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            AnimatedContent(
+                targetState = song?.id,
+                transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(200)) },
+                label = "trackTitle",
+            ) { _ ->
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = song?.title ?: "",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = contentColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                }
-                IconButton(
-                    onClick = { player.toggle() },
-                    modifier = Modifier
-                        .size(76.dp)
-                        .background(Color.White.copy(alpha = 0.15f), RoundedCornerShape(50)),
-                ) {
-                    Icon(
-                        imageVector = if (player.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = stringResource(R.string.play_pause),
-                        tint = contentColor,
-                        modifier = Modifier.size(44.dp),
-                    )
-                }
-                IconButton(onClick = { player.next() }) {
-                    Icon(
-                        Icons.Rounded.SkipNext,
-                        contentDescription = stringResource(R.string.next),
-                        tint = contentColor,
-                        modifier = Modifier.size(40.dp),
-                    )
-                }
-                IconButton(onClick = { player.cycleRepeat() }) {
-                    Icon(
-                        imageVector = if (player.repeatMode == Player.REPEAT_MODE_ONE) {
-                            Icons.Rounded.RepeatOne
-                        } else {
-                            Icons.Rounded.Repeat
-                        },
-                        contentDescription = stringResource(R.string.repeat),
-                        tint = if (player.repeatMode == Player.REPEAT_MODE_OFF) {
-                            contentColor.copy(alpha = 0.45f)
-                        } else {
-                            contentColor
-                        },
+                    Text(
+                        text = song?.artist?.ifBlank { song.album } ?: "",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = contentColor.copy(alpha = 0.7f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
 
             Spacer(Modifier.height(12.dp))
 
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
+            SeekBar(
+                positionMs = player.positionMs,
+                durationMs = player.durationMs,
+                onSeek = { player.seekTo(it) },
+                accentColor = accentColor,
+                contentColor = contentColor,
+            )
+
+            Spacer(Modifier.height(6.dp))
+
+            TransportRow(
+                player = player,
+                contentColor = contentColor,
+                accentColor = accentColor,
+            )
+
+            Spacer(Modifier.height(6.dp))
+
+            PanelTabs(
+                selected = panel,
+                onSelect = { panel = it },
+                accentColor = accentColor,
+                contentColor = contentColor,
+            )
+
+            PanelHost(
+                panel = panel,
+                player = player,
+                accentColor = accentColor,
+                contentColor = contentColor,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SeekBar(
+    positionMs: Long,
+    durationMs: Long,
+    onSeek: (Long) -> Unit,
+    accentColor: Color,
+    contentColor: Color,
+) {
+    var userSeeking by remember { mutableStateOf(false) }
+    var dragValue by remember { mutableStateOf(0f) }
+    val sliderValue = if (userSeeking) {
+        dragValue
+    } else if (durationMs > 0) {
+        positionMs.toFloat() / durationMs
+    } else {
+        0f
+    }
+
+    Slider(
+        value = sliderValue.coerceIn(0f, 1f),
+        onValueChange = {
+            userSeeking = true
+            dragValue = it
+        },
+        onValueChangeFinished = {
+            onSeek((dragValue * durationMs).toLong())
+            userSeeking = false
+        },
+        colors = SliderDefaults.colors(
+            thumbColor = accentColor,
+            activeTrackColor = accentColor,
+            inactiveTrackColor = contentColor.copy(alpha = 0.25f),
+        ),
+    )
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = formatDuration(positionMs),
+            style = MaterialTheme.typography.labelSmall,
+            color = contentColor.copy(alpha = 0.7f),
+        )
+        Text(
+            text = formatDuration(durationMs),
+            style = MaterialTheme.typography.labelSmall,
+            color = contentColor.copy(alpha = 0.7f),
+        )
+    }
+}
+
+@Composable
+private fun TransportRow(
+    player: PlayerViewModel,
+    contentColor: Color,
+    accentColor: Color,
+) {
+    Row(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = { player.setShuffle(!player.shuffleEnabled) }) {
+            Icon(
+                Icons.Rounded.Shuffle,
+                contentDescription = stringResource(R.string.shuffle),
+                tint = if (player.shuffleEnabled) accentColor else contentColor.copy(alpha = 0.45f),
+            )
+        }
+        IconButton(onClick = { player.previous() }) {
+            Icon(
+                Icons.Rounded.SkipPrevious,
+                contentDescription = stringResource(R.string.previous),
+                tint = contentColor,
+                modifier = Modifier.size(40.dp),
+            )
+        }
+        AnimatedContent(
+            targetState = player.isPlaying,
+            transitionSpec = {
+                (fadeIn(tween(140)) + scaleIn(initialScale = 0.6f)) togetherWith
+                    (fadeOut(tween(140)) + scaleOut(targetScale = 0.6f))
+            },
+            label = "playPause",
+        ) { playing ->
+            IconButton(
+                onClick = { player.toggle() },
+                modifier = Modifier
+                    .size(72.dp)
+                    .background(accentColor.copy(alpha = 0.22f), RoundedCornerShape(50)),
             ) {
-                IconButton(onClick = { showEqualizer = true }) {
+                Icon(
+                    imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = stringResource(R.string.play_pause),
+                    tint = contentColor,
+                    modifier = Modifier.size(42.dp),
+                )
+            }
+        }
+        IconButton(onClick = { player.next() }) {
+            Icon(
+                Icons.Rounded.SkipNext,
+                contentDescription = stringResource(R.string.next),
+                tint = contentColor,
+                modifier = Modifier.size(40.dp),
+            )
+        }
+        IconButton(onClick = { player.cycleRepeat() }) {
+            Icon(
+                imageVector = if (player.repeatMode == Player.REPEAT_MODE_ONE) {
+                    Icons.Rounded.RepeatOne
+                } else {
+                    Icons.Rounded.Repeat
+                },
+                contentDescription = stringResource(R.string.repeat),
+                tint = if (player.repeatMode == Player.REPEAT_MODE_OFF) {
+                    contentColor.copy(alpha = 0.45f)
+                } else {
+                    accentColor
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun PanelTabs(
+    selected: PlayerPanel,
+    onSelect: (PlayerPanel) -> Unit,
+    accentColor: Color,
+    contentColor: Color,
+) {
+    val tabs = listOf(
+        PlayerPanel.QUEUE to stringResource(R.string.queue),
+        PlayerPanel.LYRICS to stringResource(R.string.lyrics),
+        PlayerPanel.EQ to stringResource(R.string.equalizer),
+        PlayerPanel.VISUALS to stringResource(R.string.tab_visuals),
+    )
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+    ) {
+        tabs.forEach { (target, label) ->
+            val active = target == selected
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { onSelect(target) }
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+            ) {
+                Icon(
+                    imageVector = when (target) {
+                        PlayerPanel.QUEUE -> Icons.Rounded.QueueMusic
+                        PlayerPanel.LYRICS -> Icons.Rounded.Subtitles
+                        PlayerPanel.EQ -> Icons.Rounded.GraphicEq
+                        PlayerPanel.VISUALS -> Icons.Rounded.BarChart
+                    },
+                    contentDescription = label,
+                    tint = if (active) accentColor else contentColor.copy(alpha = 0.55f),
+                    modifier = Modifier.size(22.dp),
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (active) contentColor else contentColor.copy(alpha = 0.55f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PanelHost(
+    panel: PlayerPanel,
+    player: PlayerViewModel,
+    accentColor: Color,
+    contentColor: Color,
+) {
+    AnimatedContent(
+        targetState = panel,
+        transitionSpec = {
+            val forward = targetState.ordinal >= initialState.ordinal
+            val enter = slideInHorizontally(tween(260)) { if (forward) it / 5 else -it / 5 } +
+                fadeIn(tween(260))
+            val exit = slideOutHorizontally(tween(260)) { if (forward) -it / 5 else it / 5 } +
+                fadeOut(tween(260))
+            enter togetherWith exit
+        },
+        label = "panel",
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(215.dp),
+    ) { target ->
+        when (target) {
+            PlayerPanel.QUEUE -> QueuePanel(player, contentColor, accentColor)
+            PlayerPanel.LYRICS -> LyricsPanel(
+                lyrics = player.lyrics,
+                positionMs = player.positionMs,
+                modifier = Modifier.fillMaxSize(),
+            )
+            PlayerPanel.EQ -> EqualizerPanel(contentColor)
+            PlayerPanel.VISUALS -> VisualsPanel(accentColor, contentColor)
+        }
+    }
+}
+
+@Composable
+private fun QueuePanel(
+    player: PlayerViewModel,
+    contentColor: Color,
+    accentColor: Color,
+) {
+    LazyColumn(
+        Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        itemsIndexed(player.queue, key = { index, song -> "$index-${song.id}" }) { index, song ->
+            val isCurrent = index == player.currentIndex && player.currentSong != null
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { player.playAtIndex(index) }
+                    .background(if (isCurrent) accentColor.copy(alpha = 0.16f) else Color.Transparent)
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "${index + 1}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (isCurrent) accentColor else contentColor.copy(alpha = 0.45f),
+                    modifier = Modifier.width(30.dp),
+                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = song.title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (isCurrent) accentColor else contentColor,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = song.artist.ifBlank { song.album },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = contentColor.copy(alpha = 0.55f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (isCurrent) {
                     Icon(
                         Icons.Rounded.GraphicEq,
-                        contentDescription = stringResource(R.string.equalizer),
-                        tint = contentColor.copy(alpha = 0.8f),
-                    )
-                }
-                IconButton(onClick = { showLyrics = !showLyrics }) {
-                    Icon(
-                        Icons.Rounded.Subtitles,
-                        contentDescription = stringResource(R.string.lyrics),
-                        tint = if (showLyrics) contentColor else contentColor.copy(alpha = 0.8f),
-                    )
-                }
-                IconButton(onClick = { showQueue = true }) {
-                    Icon(
-                        Icons.Rounded.QueueMusic,
-                        contentDescription = stringResource(R.string.queue),
-                        tint = contentColor.copy(alpha = 0.8f),
+                        contentDescription = null,
+                        tint = accentColor,
+                        modifier = Modifier.size(16.dp),
                     )
                 }
             }
-
-            Spacer(Modifier.weight(0.4f))
         }
-    }
-
-    if (showQueue) {
-        QueueSheet(player = player, onDismiss = { showQueue = false })
-    }
-    if (showEqualizer) {
-        EqualizerSheet(onDismiss = { showEqualizer = false })
     }
 }
 
@@ -361,9 +567,8 @@ private fun LyricsPanel(
 
     Box(
         modifier
-            .shadow(32.dp, RoundedCornerShape(28.dp))
-            .clip(RoundedCornerShape(28.dp))
-            .background(Color.Black.copy(alpha = 0.28f)),
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color.Black.copy(alpha = 0.25f)),
     ) {
         if (lyrics == null) {
             Text(
@@ -378,18 +583,18 @@ private fun LyricsPanel(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                    horizontal = 24.dp,
-                    vertical = 120.dp,
+                    horizontal = 20.dp,
+                    vertical = 70.dp,
                 ),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 itemsIndexed(lyrics.lines) { index, line ->
                     Text(
                         text = line.text,
                         style = if (index == activeIndex) {
-                            MaterialTheme.typography.titleLarge
+                            MaterialTheme.typography.titleMedium
                         } else {
-                            MaterialTheme.typography.bodyLarge
+                            MaterialTheme.typography.bodyMedium
                         },
                         color = if (index == activeIndex) {
                             Color.White
@@ -405,6 +610,205 @@ private fun LyricsPanel(
     }
 }
 
+@Composable
+private fun EqualizerPanel(contentColor: Color) {
+    if (!EqualizerState.available) {
+        Text(
+            text = stringResource(R.string.equalizer_unavailable),
+            style = MaterialTheme.typography.bodyMedium,
+            color = contentColor.copy(alpha = 0.6f),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 32.dp),
+            textAlign = TextAlign.Center,
+        )
+        return
+    }
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 8.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.equalizer),
+                style = MaterialTheme.typography.titleSmall,
+                color = contentColor,
+                modifier = Modifier.weight(1f),
+            )
+            Switch(
+                checked = EqualizerState.enabled,
+                onCheckedChange = { EqualizerManager.shared.setEnabled(it) },
+            )
+        }
+        val labels = listOf("60 Hz", "230 Hz", "910 Hz", "3.6 kHz", "14 kHz")
+        EqualizerState.bandDb.forEachIndexed { index, db ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = labels.getOrElse(index) { "$index" },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = contentColor.copy(alpha = 0.7f),
+                    modifier = Modifier.width(52.dp),
+                )
+                Slider(
+                    value = db.coerceIn(EqualizerState.minDb, EqualizerState.maxDb),
+                    onValueChange = { value ->
+                        EqualizerManager.shared.setBandDb(index, value)
+                    },
+                    valueRange = EqualizerState.minDb..EqualizerState.maxDb,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(34.dp),
+                    colors = SliderDefaults.colors(
+                        thumbColor = Color.White,
+                        activeTrackColor = Color.White.copy(alpha = 0.85f),
+                        inactiveTrackColor = Color.White.copy(alpha = 0.25f),
+                    ),
+                )
+                Text(
+                    text = formatDb(db),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = contentColor.copy(alpha = 0.7f),
+                    modifier = Modifier.width(66.dp),
+                )
+            }
+        }
+        Text(
+            text = stringResource(R.string.bass_boost),
+            style = MaterialTheme.typography.labelMedium,
+            color = contentColor,
+        )
+        Slider(
+            value = EqualizerState.bassPercent,
+            onValueChange = { EqualizerManager.shared.setBass(it) },
+            valueRange = 0f..100f,
+            colors = SliderDefaults.colors(
+                thumbColor = Color.White,
+                activeTrackColor = Color.White.copy(alpha = 0.85f),
+                inactiveTrackColor = Color.White.copy(alpha = 0.25f),
+            ),
+        )
+        Text(
+            text = stringResource(R.string.virtualizer),
+            style = MaterialTheme.typography.labelMedium,
+            color = contentColor,
+        )
+        Slider(
+            value = EqualizerState.virtualPercent,
+            onValueChange = { EqualizerManager.shared.setVirtual(it) },
+            valueRange = 0f..100f,
+            colors = SliderDefaults.colors(
+                thumbColor = Color.White,
+                activeTrackColor = Color.White.copy(alpha = 0.85f),
+                inactiveTrackColor = Color.White.copy(alpha = 0.25f),
+            ),
+        )
+    }
+}
+
+@Composable
+private fun VisualsPanel(
+    accentColor: Color,
+    contentColor: Color,
+) {
+    val context = LocalContext.current
+    var granted by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.RECORD_AUDIO,
+            ) == PackageManager.PERMISSION_GRANTED,
+        )
+    }
+    val launcher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { ok ->
+        granted = ok
+        if (ok) VisualizerManager.shared.start(AudioSessionState.sessionId)
+    }
+
+    if (!granted) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(
+                text = stringResource(R.string.visualizer_permission_body),
+                style = MaterialTheme.typography.bodyMedium,
+                color = contentColor.copy(alpha = 0.75f),
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(14.dp))
+            Button(
+                onClick = { launcher.launch(Manifest.permission.RECORD_AUDIO) },
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                    containerColor = accentColor,
+                ),
+            ) {
+                Text(stringResource(R.string.visualizer_allow))
+            }
+        }
+        return
+    }
+
+    SpectrumCanvas(
+        isPlaying = true,
+        accentColor = accentColor,
+        modifier = Modifier.fillMaxSize(),
+    )
+}
+
+@Composable
+private fun SpectrumCanvas(
+    isPlaying: Boolean,
+    accentColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    val idleTransition = rememberInfiniteTransition(label = "idle")
+    val idlePhase by idleTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(3200, easing = LinearEasing), RepeatMode.Restart),
+        label = "idlePhase",
+    )
+    val barColor = Color.White.copy(alpha = 0.85f)
+
+    Canvas(modifier) {
+        val bars = VisualizerState.BAR_COUNT
+        val magnitudes = VisualizerState.magnitudes
+        val gap = 2.dp.toPx()
+        val barWidth = (size.width - gap * (bars - 1)) / bars
+        val brush = Brush.verticalGradient(
+            colors = listOf(accentColor, barColor),
+            startY = 0f,
+            endY = size.height,
+        )
+        for (i in 0 until bars) {
+            val value = if (VisualizerState.running) {
+                magnitudes.getOrElse(i) { 0f }
+            } else if (isPlaying) {
+                (0.28f + 0.2f * sin(idlePhase + i * 0.55f)).coerceIn(0.05f, 0.5f)
+            } else {
+                0.04f
+            }
+            val barHeight = (value.coerceIn(0f, 1f) * size.height).coerceAtLeast(2.dp.toPx())
+            drawRoundRect(
+                brush = brush,
+                topLeft = Offset(i * (barWidth + gap), size.height - barHeight),
+                size = Size(barWidth, barHeight),
+                cornerRadius = CornerRadius(barWidth / 3f, barWidth / 3f),
+            )
+        }
+    }
+}
+
 private fun lerp(start: Color, stop: Color, fraction: Float): Color = Color(
     red = start.red + (stop.red - start.red) * fraction,
     green = start.green + (stop.green - start.green) * fraction,
@@ -413,121 +817,3 @@ private fun lerp(start: Color, stop: Color, fraction: Float): Color = Color(
 )
 
 private fun formatDb(db: Float): String = String.format(Locale.US, "%+.1f dB", db)
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun QueueSheet(player: PlayerViewModel, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.padding(bottom = 24.dp)) {
-            Text(
-                text = stringResource(R.string.queue),
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-            )
-            LazyColumn {
-                itemsIndexed(player.queue, key = { index, song -> "$index-${song.id}" }) { index, song ->
-                    val isCurrent = index == player.currentIndex && player.currentSong != null
-                    ListItem(
-                        headlineContent = {
-                            Text(
-                                song.title,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                color = if (isCurrent) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface
-                                },
-                            )
-                        },
-                        supportingContent = { Text(song.artist, maxLines = 1) },
-                        modifier = Modifier.clickable {
-                            player.playAtIndex(index)
-                            onDismiss()
-                        },
-                    )
-                }
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun EqualizerSheet(onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 32.dp),
-        ) {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = stringResource(R.string.equalizer),
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.weight(1f),
-                )
-                if (EqualizerState.available) {
-                    Switch(
-                        checked = EqualizerState.enabled,
-                        onCheckedChange = { EqualizerManager.shared.setEnabled(it) },
-                    )
-                }
-            }
-            if (!EqualizerState.available) {
-                Text(
-                    text = stringResource(R.string.equalizer_unavailable),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                val labels = listOf("60 Hz", "230 Hz", "910 Hz", "3.6 kHz", "14 kHz")
-                EqualizerState.bandDb.forEachIndexed { index, db ->
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = labels.getOrElse(index) { "$index" },
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.width(52.dp),
-                        )
-                        Slider(
-                            value = db.coerceIn(EqualizerState.minDb, EqualizerState.maxDb),
-                            onValueChange = { value ->
-                                EqualizerManager.shared.setBandDb(index, value)
-                            },
-                            valueRange = EqualizerState.minDb..EqualizerState.maxDb,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            text = formatDb(db),
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.width(72.dp),
-                        )
-                    }
-                }
-                Text(
-                    text = stringResource(R.string.bass_boost),
-                    style = MaterialTheme.typography.titleSmall,
-                    modifier = Modifier.padding(top = 12.dp),
-                )
-                Slider(
-                    value = EqualizerState.bassPercent,
-                    onValueChange = { EqualizerManager.shared.setBass(it) },
-                    valueRange = 0f..100f,
-                )
-                Text(
-                    text = stringResource(R.string.virtualizer),
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                Slider(
-                    value = EqualizerState.virtualPercent,
-                    onValueChange = { EqualizerManager.shared.setVirtual(it) },
-                    valueRange = 0f..100f,
-                )
-            }
-        }
-    }
-}

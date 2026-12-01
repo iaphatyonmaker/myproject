@@ -43,4 +43,7 @@
     <string name="previous">Previous</string>
     <string name="next">Next</string>
     <string name="play_pause">Play / Pause</string>
+    <string name="tab_visuals">Visuals</string>
+    <string name="visualizer_permission_body">The spectrum visualizer needs microphone access (a requirement of the Android API used to capture audio). Data is processed on your device only, solely to draw the spectrum.</string>
+    <string name="visualizer_allow">Allow visualization</string>
 </resources>

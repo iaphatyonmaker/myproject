@@ -12,6 +12,11 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -148,6 +153,11 @@ class MainActivity : ComponentActivity() {
                     MiniPlayerBar(
                         song = currentSong,
                         isPlaying = playerViewModel.isPlaying,
+                        progress = if (playerViewModel.durationMs > 0) {
+                            playerViewModel.positionMs.toFloat() / playerViewModel.durationMs
+                        } else {
+                            0f
+                        },
                         onToggle = { playerViewModel.toggle() },
                         onNext = { playerViewModel.next() },
                         onClick = { navController.navigate("nowplaying") },
@@ -159,6 +169,10 @@ class MainActivity : ComponentActivity() {
                 NavHost(
                     navController = navController,
                     startDestination = "library",
+                    enterTransition = { fadeIn(tween(220)) },
+                    exitTransition = { fadeOut(tween(220)) },
+                    popEnterTransition = { fadeIn(tween(220)) },
+                    popExitTransition = { fadeOut(tween(220)) },
                 ) {
                     composable("library") {
                         LibraryScreen(
@@ -175,7 +189,15 @@ class MainActivity : ComponentActivity() {
                             onBack = { navController.popBackStack() },
                         )
                     }
-                    composable("nowplaying") {
+                    composable(
+                        "nowplaying",
+                        enterTransition = {
+                            slideInVertically(tween(300)) { it } + fadeIn(tween(300))
+                        },
+                        popExitTransition = {
+                            slideOutVertically(tween(300)) { it } + fadeOut(tween(300))
+                        },
+                    ) {
                         NowPlayingScreen(
                             player = playerViewModel,
                             onBack = { navController.popBackStack() },

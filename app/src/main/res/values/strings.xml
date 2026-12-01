@@ -43,4 +43,7 @@
     <string name="previous">Anterior</string>
     <string name="next">Siguiente</string>
     <string name="play_pause">Reproducir / Pausar</string>
+    <string name="tab_visuals">Visuals</string>
+    <string name="visualizer_permission_body">El visualizador de espectro necesita acceso al micrófono (requisito de la API de Android para captar el audio). Los datos se procesan solo en tu dispositivo y únicamente para dibujar el espectro.</string>
+    <string name="visualizer_allow">Permitir visualización</string>
 </resources>

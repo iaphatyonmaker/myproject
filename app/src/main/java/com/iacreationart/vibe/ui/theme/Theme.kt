@@ -10,8 +10,8 @@ import androidx.compose.ui.graphics.Color
 val NeonViolet = Color(0xFF7C4DFF)
 val NeonCyan = Color(0xFF00E5FF)
 val NeonPink = Color(0xFFFF4D9D)
-val DeepBlack = Color(0xFF0E0E12)
-val SurfaceDark = Color(0xFF17171D)
+val DeepBlack = Color(0xFF0B0B0F)
+val SurfaceDark = Color(0xFF16161C)
 val SurfaceDarkElevated = Color(0xFF1F1F27)
 val CloudWhite = Color(0xFFFAFAFC)
 val SurfaceLight = Color(0xFFFFFFFF)
@@ -27,9 +27,9 @@ private val DarkColors = darkColorScheme(
     tertiary = NeonPink,
     background = DeepBlack,
     onBackground = Color(0xFFECECF1),
-    surface = SurfaceDark,
+    surface = DeepBlack,
     onSurface = Color(0xFFECECF1),
-    surfaceVariant = SurfaceDarkElevated,
+    surfaceVariant = SurfaceDark,
     onSurfaceVariant = Color(0xFFB9B9C6),
     outline = Color(0xFF4A4A57),
 )

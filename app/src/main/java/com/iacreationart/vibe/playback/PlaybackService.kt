@@ -1,6 +1,9 @@
 package com.iacreationart.vibe.playback
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Player
@@ -12,6 +15,7 @@ class PlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
     private val equalizerManager = EqualizerManager.shared
+    private val visualizerManager = VisualizerManager.shared
 
     override fun onCreate() {
         super.onCreate()
@@ -30,15 +34,30 @@ class PlaybackService : MediaSessionService() {
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 equalizerManager.attach(player.audioSessionId)
+                attachVisualizer(player.audioSessionId)
             }
         })
         equalizerManager.attach(player.audioSessionId)
+        attachVisualizer(player.audioSessionId)
 
         mediaSession = MediaSession.Builder(this, player).build()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
         mediaSession
+
+    private fun attachVisualizer(sessionId: Int) {
+        AudioSessionState.sessionId = sessionId
+        val granted = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.RECORD_AUDIO,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            visualizerManager.start(sessionId)
+        } else {
+            visualizerManager.stop()
+        }
+    }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val player = mediaSession?.player
@@ -54,6 +73,7 @@ class PlaybackService : MediaSessionService() {
         }
         mediaSession = null
         equalizerManager.detach()
+        visualizerManager.stop()
         super.onDestroy()
     }
 }
