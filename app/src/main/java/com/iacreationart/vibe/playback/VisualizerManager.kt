@@ -18,11 +18,14 @@ object VisualizerState {
         private set
     var bassEnergy by mutableStateOf(0f)
         private set
+    var rmsLevel by mutableStateOf(0f)
+        internal set
 
-    internal fun publish(values: FloatArray, active: Boolean, bass: Float = 0f) {
+    internal fun publish(values: FloatArray, active: Boolean, bass: Float = 0f, rms: Float = 0f) {
         magnitudes = values
         running = active
         bassEnergy = bass
+        rmsLevel = rms
     }
 }
 
@@ -34,16 +37,19 @@ class VisualizerManager private constructor() {
         private const val NORMALIZATION = 96.0
         private const val BASS_BARS = 8
         private const val BASS_DECAY = 0.82f
+        private const val RMS_DECAY = 0.88f
     }
 
     private var visualizer: Visualizer? = null
     private var previous = FloatArray(VisualizerState.BAR_COUNT)
     private var previousBass = 0f
+    private var previousRms = 0f
 
     fun start(audioSessionId: Int) {
         stop()
         if (audioSessionId <= 0) return
         previousBass = 0f
+        previousRms = 0f
         val viz = try {
             Visualizer(audioSessionId)
         } catch (_: Throwable) {
@@ -59,7 +65,10 @@ class VisualizerManager private constructor() {
                         visualizer: Visualizer?,
                         waveform: ByteArray?,
                         samplingRate: Int,
-                    ) = Unit
+                    ) {
+                        if (waveform == null || waveform.isEmpty()) return
+                        publishRms(waveform)
+                    }
 
                     override fun onFftDataCapture(
                         visualizer: Visualizer?,
@@ -71,7 +80,7 @@ class VisualizerManager private constructor() {
                     }
                 },
                 rate,
-                false,
+                true,
                 true,
             )
             viz.enabled = true
@@ -91,7 +100,20 @@ class VisualizerManager private constructor() {
         visualizer = null
         previous = FloatArray(VisualizerState.BAR_COUNT)
         previousBass = 0f
+        previousRms = 0f
         VisualizerState.publish(FloatArray(VisualizerState.BAR_COUNT), false)
+    }
+
+    private fun publishRms(waveform: ByteArray) {
+        var sum = 0.0
+        for (b in waveform) {
+            val v = (b.toInt() - 128) / 128.0
+            sum += v * v
+        }
+        val rms = sqrt(sum / waveform.size).toFloat()
+        val smoothed = maxOf(rms, previousRms * RMS_DECAY)
+        previousRms = smoothed
+        VisualizerState.rmsLevel = smoothed
     }
 
     private fun publish(fft: ByteArray) {

@@ -53,17 +53,20 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -121,7 +124,7 @@ import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.sin
 
-private enum class PlayerPanel { QUEUE, LYRICS, EQ, VISUALS }
+private enum class PlayerPanel { QUEUE, LYRICS, EQ, VISUALS, TEMPO, SLEEP }
 
 @Composable
 fun NowPlayingScreen(
@@ -356,9 +359,7 @@ fun NowPlayingScreen(
 
             Spacer(Modifier.height(6.dp))
 
-            val showBottomPanel = panel == PlayerPanel.QUEUE ||
-                panel == PlayerPanel.EQ ||
-                panel == PlayerPanel.VISUALS
+            val showBottomPanel = panel != null && panel != PlayerPanel.LYRICS
             val panelHeight by animateDpAsState(
                 targetValue = if (showBottomPanel) 215.dp else 0.dp,
                 animationSpec = tween(280),
@@ -572,6 +573,8 @@ private fun PanelTabs(
     val tabs = listOf(
         PlayerPanel.EQ to stringResource(R.string.equalizer),
         PlayerPanel.VISUALS to stringResource(R.string.tab_visuals),
+        PlayerPanel.TEMPO to stringResource(R.string.tab_tempo),
+        PlayerPanel.SLEEP to stringResource(R.string.tab_sleep),
     )
     Row(
         Modifier
@@ -594,6 +597,8 @@ private fun PanelTabs(
                         PlayerPanel.LYRICS -> Icons.Rounded.Subtitles
                         PlayerPanel.EQ -> Icons.Rounded.GraphicEq
                         PlayerPanel.VISUALS -> Icons.Rounded.BarChart
+                        PlayerPanel.TEMPO -> Icons.Rounded.Speed
+                        PlayerPanel.SLEEP -> Icons.Rounded.Bedtime
                     },
                     contentDescription = label,
                     tint = if (active) highlightColor else contentColor.copy(alpha = 0.5f),
@@ -637,6 +642,8 @@ private fun PanelHost(
             PlayerPanel.LYRICS -> Unit
             PlayerPanel.EQ -> EqualizerPanel(contentColor)
             PlayerPanel.VISUALS -> VisualsPanel(player, accentColor, highlightColor, contentColor)
+            PlayerPanel.TEMPO -> TempoPanel(player, accentColor, highlightColor, contentColor)
+            PlayerPanel.SLEEP -> SleepPanel(player, accentColor, highlightColor, contentColor)
         }
     }
 }
@@ -949,12 +956,261 @@ private fun VisualsPanel(
         return
     }
 
-    SpectrumCanvas(
-        isPlaying = player.isPlaying,
-        accentColor = accentColor,
-        highlightColor = highlightColor,
-        modifier = Modifier.fillMaxSize(),
+    var mode by remember { mutableStateOf(0) }
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FilterChip(
+                selected = mode == 0,
+                onClick = { mode = 0 },
+                label = { Text(stringResource(R.string.visuals_mode_spectrum)) },
+            )
+            Spacer(Modifier.width(10.dp))
+            FilterChip(
+                selected = mode == 1,
+                onClick = { mode = 1 },
+                label = { Text(stringResource(R.string.visuals_mode_rms)) },
+            )
+        }
+        if (mode == 0) {
+            SpectrumCanvas(
+                isPlaying = player.isPlaying,
+                accentColor = accentColor,
+                highlightColor = highlightColor,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+            )
+        } else {
+            RmsGauge(
+                isPlaying = player.isPlaying,
+                accentColor = accentColor,
+                highlightColor = highlightColor,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(horizontal = 16.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun TempoPanel(
+    player: PlayerViewModel,
+    accentColor: Color,
+    highlightColor: Color,
+    contentColor: Color,
+) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.tab_tempo),
+                style = MaterialTheme.typography.titleSmall,
+                color = contentColor,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = stringResource(R.string.tempo_reset),
+                style = MaterialTheme.typography.labelLarge,
+                color = if (player.playbackSpeed != 1f || player.playbackPitch != 1f) {
+                    highlightColor
+                } else {
+                    contentColor.copy(alpha = 0.4f)
+                },
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { player.setPlaybackParams(1f, 1f) }
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+            )
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stringResource(R.string.tempo_speed),
+                style = MaterialTheme.typography.labelMedium,
+                color = contentColor.copy(alpha = 0.75f),
+                modifier = Modifier.width(76.dp),
+            )
+            Text(
+                text = String.format(Locale.US, "%.2f×", player.playbackSpeed),
+                style = MaterialTheme.typography.labelMedium,
+                color = highlightColor,
+            )
+        }
+        Slider(
+            value = player.playbackSpeed,
+            onValueChange = { player.setPlaybackParams(it, player.playbackPitch) },
+            valueRange = 0.5f..2f,
+            colors = SliderDefaults.colors(
+                thumbColor = highlightColor,
+                activeTrackColor = accentColor,
+                inactiveTrackColor = contentColor.copy(alpha = 0.25f),
+            ),
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stringResource(R.string.tempo_pitch),
+                style = MaterialTheme.typography.labelMedium,
+                color = contentColor.copy(alpha = 0.75f),
+                modifier = Modifier.width(76.dp),
+            )
+            Text(
+                text = String.format(Locale.US, "%.2f×", player.playbackPitch),
+                style = MaterialTheme.typography.labelMedium,
+                color = highlightColor,
+            )
+        }
+        Slider(
+            value = player.playbackPitch,
+            onValueChange = { player.setPlaybackParams(player.playbackSpeed, it) },
+            valueRange = 0.5f..2f,
+            colors = SliderDefaults.colors(
+                thumbColor = highlightColor,
+                activeTrackColor = accentColor,
+                inactiveTrackColor = contentColor.copy(alpha = 0.25f),
+            ),
+        )
+    }
+}
+
+@Composable
+private fun SleepPanel(
+    player: PlayerViewModel,
+    accentColor: Color,
+    highlightColor: Color,
+    contentColor: Color,
+) {
+    val options = listOf(0, 15, 30, 45, 60, 90)
+    var now by remember { mutableStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(player.sleepTimerEndAt) {
+        while (player.sleepTimerEndAt != null) {
+            now = System.currentTimeMillis()
+            delay(1000)
+        }
+    }
+    Column(
+        Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.tab_sleep),
+            style = MaterialTheme.typography.titleSmall,
+            color = contentColor,
+        )
+        Spacer(Modifier.height(10.dp))
+        val endAt = player.sleepTimerEndAt
+        if (endAt != null) {
+            val remainingMs = (endAt - now).coerceAtLeast(0)
+            Text(
+                text = stringResource(
+                    R.string.sleep_remaining,
+                    formatDuration(remainingMs),
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+                color = highlightColor,
+            )
+        } else {
+            Text(
+                text = stringResource(R.string.sleep_off),
+                style = MaterialTheme.typography.bodyMedium,
+                color = contentColor.copy(alpha = 0.55f),
+            )
+        }
+        Spacer(Modifier.height(14.dp))
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            options.forEach { minutes ->
+                FilterChip(
+                    selected = minutes == 0 && endAt == null,
+                    onClick = { player.setSleepTimer(minutes) },
+                    label = {
+                        Text(
+                            if (minutes == 0) {
+                                stringResource(R.string.sleep_off)
+                            } else {
+                                stringResource(R.string.sleep_minutes, minutes)
+                            },
+                        )
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RmsGauge(
+    isPlaying: Boolean,
+    accentColor: Color,
+    highlightColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    val idleTransition = rememberInfiniteTransition(label = "idleRms")
+    val idlePhase by idleTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2 * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing), RepeatMode.Restart),
+        label = "idleRmsPhase",
     )
+    val level = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            withFrameNanos { }
+            val target = if (VisualizerState.running) {
+                VisualizerState.rmsLevel.coerceIn(0f, 1f)
+            } else if (isPlaying) {
+                (0.3f + 0.18f * sin(idlePhase)).coerceIn(0.05f, 0.5f)
+            } else {
+                0.02f
+            }
+            val current = level.value
+            val next = if (target > current) {
+                current + (target - current) * 0.45f
+            } else {
+                current + (target - current) * 0.88f
+            }
+            level.snapTo(next)
+        }
+    }
+    Canvas(modifier) {
+        val barHeight = 22.dp.toPx()
+        val y = size.height / 2f - barHeight / 2f
+        drawRoundRect(
+            color = Color.White.copy(alpha = 0.12f),
+            topLeft = Offset(0f, y),
+            size = Size(size.width, barHeight),
+            cornerRadius = CornerRadius(barHeight / 2f, barHeight / 2f),
+        )
+        val fillWidth = (level.value.coerceIn(0f, 1f) * size.width).coerceAtLeast(barHeight)
+        val brush = Brush.horizontalGradient(
+            colors = listOf(highlightColor, accentColor),
+            startX = 0f,
+            endX = size.width,
+        )
+        drawRoundRect(
+            brush = brush,
+            topLeft = Offset(0f, y),
+            size = Size(fillWidth, barHeight),
+            cornerRadius = CornerRadius(barHeight / 2f, barHeight / 2f),
+        )
+    }
 }
 
 @Composable

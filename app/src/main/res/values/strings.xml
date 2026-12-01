@@ -46,4 +46,14 @@
     <string name="tab_visuals">Visuals</string>
     <string name="visualizer_permission_body">El visualizador de espectro necesita acceso al micrófono (requisito de la API de Android para captar el audio). Los datos se procesan solo en tu dispositivo y únicamente para dibujar el espectro.</string>
     <string name="visualizer_allow">Permitir visualización</string>
+    <string name="tab_tempo">Tempo</string>
+    <string name="tab_sleep">Apagado</string>
+    <string name="tempo_speed">Velocidad</string>
+    <string name="tempo_pitch">Tono</string>
+    <string name="tempo_reset">Restablecer</string>
+    <string name="sleep_minutes">%1$d min</string>
+    <string name="sleep_remaining">Se pausará en %1$s</string>
+    <string name="sleep_off">Desactivado</string>
+    <string name="visuals_mode_spectrum">Espectro</string>
+    <string name="visuals_mode_rms">Nivel</string>
 </resources>

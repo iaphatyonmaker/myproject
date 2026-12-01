@@ -46,4 +46,14 @@
     <string name="tab_visuals">Visuals</string>
     <string name="visualizer_permission_body">The spectrum visualizer needs microphone access (a requirement of the Android API used to capture audio). Data is processed on your device only, solely to draw the spectrum.</string>
     <string name="visualizer_allow">Allow visualization</string>
+    <string name="tab_tempo">Tempo</string>
+    <string name="tab_sleep">Sleep</string>
+    <string name="tempo_speed">Speed</string>
+    <string name="tempo_pitch">Pitch</string>
+    <string name="tempo_reset">Reset</string>
+    <string name="sleep_minutes">%1$d min</string>
+    <string name="sleep_remaining">Pausing in %1$s</string>
+    <string name="sleep_off">Off</string>
+    <string name="visuals_mode_spectrum">Spectrum</string>
+    <string name="visuals_mode_rms">Level</string>
 </resources>

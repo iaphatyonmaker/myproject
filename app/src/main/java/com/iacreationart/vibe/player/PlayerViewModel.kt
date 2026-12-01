@@ -13,6 +13,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -66,10 +67,17 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var lyrics by mutableStateOf<Lyrics?>(null)
         private set
+    var playbackSpeed by mutableStateOf(1f)
+        private set
+    var playbackPitch by mutableStateOf(1f)
+        private set
+    var sleepTimerEndAt by mutableStateOf<Long?>(null)
+        private set
 
     private val lyricsCache = HashMap<Long, Lyrics?>()
 
     private var tickerJob: Job? = null
+    private var sleepJob: Job? = null
 
     private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(playing: Boolean) {
@@ -117,6 +125,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         isPlaying = c.isPlaying
         shuffleEnabled = c.shuffleModeEnabled
         repeatMode = c.repeatMode
+        playbackSpeed = c.playbackParameters.speed
+        playbackPitch = c.playbackParameters.pitch
         durationMs = if (c.playbackState == Player.STATE_READY) c.duration.coerceAtLeast(0) else 0L
         positionMs = c.currentPosition.coerceAtLeast(0)
         currentIndex = c.currentMediaItemIndex
@@ -231,6 +241,37 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun setShuffle(enabled: Boolean) {
         controller?.shuffleModeEnabled = enabled
         shuffleEnabled = enabled
+    }
+
+    fun setPlaybackParams(speed: Float, pitch: Float) {
+        val c = controller ?: return
+        val clampedSpeed = speed.coerceIn(0.5f, 2f)
+        val clampedPitch = pitch.coerceIn(0.5f, 2f)
+        c.setPlaybackParameters(PlaybackParameters(clampedSpeed, clampedPitch))
+        playbackSpeed = clampedSpeed
+        playbackPitch = clampedPitch
+    }
+
+    fun setSleepTimer(minutes: Int) {
+        sleepJob?.cancel()
+        sleepJob = null
+        if (minutes <= 0) {
+            sleepTimerEndAt = null
+            return
+        }
+        sleepTimerEndAt = System.currentTimeMillis() + minutes * 60_000L
+        sleepJob = viewModelScope.launch {
+            while (isActive) {
+                val end = sleepTimerEndAt ?: break
+                val remaining = end - System.currentTimeMillis()
+                if (remaining <= 0) {
+                    controller?.pause()
+                    sleepTimerEndAt = null
+                    break
+                }
+                delay(1000)
+            }
+        }
     }
 
     fun cycleRepeat() {
