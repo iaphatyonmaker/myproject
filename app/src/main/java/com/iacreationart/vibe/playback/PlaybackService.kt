@@ -213,11 +213,20 @@ class PlaybackService : MediaLibraryService() {
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                if (error.errorCode in RECOVERABLE_CODES &&
-                    AudioPrefs.isFloatOutputEnabled(this@PlaybackService)
-                ) {
+                val floatRelated = error.errorCode ==
+                    PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED ||
+                    error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED
+                if (floatRelated && AudioPrefs.isFloatOutputEnabled(this@PlaybackService)) {
                     AudioPrefs.setFloatOutputEnabled(this@PlaybackService, false)
-                    Log.w("VibePlayback", "Salida float desactivada automaticamente tras error")
+                    Log.w("VibePlayback", "Salida float desactivada automaticamente; reiniciando servicio")
+                    Toast.makeText(
+                        this@PlaybackService,
+                        "Float 32 no soportado por el DAC: desactivado automaticamente",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    runCatching { mediaSession?.player?.stop() }
+                    stopSelf()
+                    return
                 }
                 val causeMessage = error.cause?.message ?: ""
                 PlayerUiState.error = if (causeMessage.isBlank()) {
@@ -543,6 +552,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        runCatching { unregisterReceiver(usbReceiver) }
         mediaSession?.run {
             player.release()
             release()
