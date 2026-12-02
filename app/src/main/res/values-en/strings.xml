@@ -85,4 +85,12 @@
     <string name="volume_down">Volume down</string>
     <string name="tab_genres">Genres</string>
     <string name="gapless">Gapless (no gaps)</string>
+    <string name="edit_tags">Edit tags</string>
+    <string name="tag_title">Title</string>
+    <string name="tag_artist">Artist</string>
+    <string name="tag_album">Album</string>
+    <string name="save">Save</string>
+    <string name="tags_saved">Tags saved</string>
+    <string name="tags_error">Could not save tags</string>
+    <string name="write_access_denied">Write permission denied</string>
 </resources>

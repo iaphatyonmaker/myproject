@@ -1,5 +1,11 @@
 package com.iacreationart.vibe.ui.screens
 
+import android.Manifest
+import android.app.Activity
+import android.content.pm.PackageManager
+import android.os.Build
+import android.provider.MediaStore
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -31,6 +37,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
@@ -62,6 +69,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -71,10 +79,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import com.iacreationart.vibe.R
 import com.iacreationart.vibe.ThemeMode
 import com.iacreationart.vibe.ThemeState
 import com.iacreationart.vibe.data.SettingsBackup
+import com.iacreationart.vibe.data.TagEditor
 import com.iacreationart.vibe.data.Song
 import com.iacreationart.vibe.player.LibraryViewModel
 import com.iacreationart.vibe.player.PendingList
@@ -84,6 +94,9 @@ import com.iacreationart.vibe.ui.components.EmptyState
 import com.iacreationart.vibe.ui.components.SongRow
 import com.iacreationart.vibe.ui.theme.AccentChoices
 import com.iacreationart.vibe.ui.theme.accentColor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -96,8 +109,78 @@ fun LibraryScreen(
     var tab by rememberSaveable { mutableStateOf(0) }
     var showSettings by remember { mutableStateOf(false) }
     var songForSheet by remember { mutableStateOf<Song?>(null) }
+    var editTagsSong by remember { mutableStateOf<Song?>(null) }
+    var pendingTags by remember { mutableStateOf(Triple("", "", "")) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var searchActive by rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    val saveTagsNow: (Song, String, String, String) -> Unit = { song, title, artist, album ->
+        scope.launch(Dispatchers.IO) {
+            val result = TagEditor.save(context, song, title, artist, album)
+            withContext(Dispatchers.Main) {
+                Toast.makeText(
+                    context,
+                    context.getString(if (result.isSuccess) R.string.tags_saved else R.string.tags_error),
+                    Toast.LENGTH_SHORT,
+                ).show()
+                if (result.isSuccess) library.refresh()
+            }
+        }
+    }
+
+    val writeRequestLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult(),
+    ) { result ->
+        val song = editTagsSong
+        val (title, artist, album) = pendingTags
+        editTagsSong = null
+        if (result.resultCode == Activity.RESULT_OK && song != null) {
+            saveTagsNow(song, title, artist, album)
+        } else {
+            Toast.makeText(context, context.getString(R.string.write_access_denied), Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val writePermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        val song = editTagsSong
+        val (title, artist, album) = pendingTags
+        editTagsSong = null
+        if (granted && song != null) {
+            saveTagsNow(song, title, artist, album)
+        } else {
+            Toast.makeText(context, context.getString(R.string.write_access_denied), Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val requestSaveTags: (Song, String, String, String) -> Unit = { song, title, artist, album ->
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            pendingTags = Triple(title, artist, album)
+            editTagsSong = song
+            runCatching {
+                val pendingIntent = MediaStore.createWriteRequest(context.contentResolver, listOf(song.playbackUri))
+                writeRequestLauncher.launch(pendingIntent.intentSender)
+            }.onFailure {
+                editTagsSong = null
+                Toast.makeText(context, context.getString(R.string.tags_error), Toast.LENGTH_SHORT).show()
+            }
+        } else {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE,
+            ) == PackageManager.PERMISSION_GRANTED
+            if (granted) {
+                saveTagsNow(song, title, artist, album)
+            } else {
+                pendingTags = Triple(title, artist, album)
+                editTagsSong = song
+                writePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+            }
+        }
+    }
 
     val tabs = listOf(
         Icons.Rounded.MusicNote to stringResource(R.string.tab_songs),
@@ -204,6 +287,21 @@ fun LibraryScreen(
             onRequestCreate = {
                 songForSheet = null
                 showCreateDialog = true
+            },
+            onEditTags = {
+                songForSheet = null
+                editTagsSong = it
+            },
+        )
+    }
+
+    editTagsSong?.let { song ->
+        EditTagsDialog(
+            song = song,
+            onDismiss = { editTagsSong = null },
+            onSave = { title, artist, album ->
+                editTagsSong = null
+                requestSaveTags(song, title, artist, album)
             },
         )
     }
@@ -708,6 +806,7 @@ private fun AddToPlaylistSheet(
     song: Song,
     onDismiss: () -> Unit,
     onRequestCreate: () -> Unit,
+    onEditTags: (Song) -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(Modifier.padding(bottom = 24.dp)) {
@@ -731,8 +830,60 @@ private fun AddToPlaylistSheet(
                 leadingContent = { Icon(Icons.Rounded.Add, contentDescription = null) },
                 modifier = Modifier.clickable(onClick = onRequestCreate),
             )
+            ListItem(
+                headlineContent = { Text(stringResource(R.string.edit_tags)) },
+                leadingContent = { Icon(Icons.Rounded.Edit, contentDescription = null) },
+                modifier = Modifier.clickable { onEditTags(song) },
+            )
         }
     }
+}
+
+@Composable
+private fun EditTagsDialog(
+    song: Song,
+    onDismiss: () -> Unit,
+    onSave: (String, String, String) -> Unit,
+) {
+    var title by remember { mutableStateOf(song.title) }
+    var artist by remember { mutableStateOf(song.artist) }
+    var album by remember { mutableStateOf(song.album) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.edit_tags)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text(stringResource(R.string.tag_title)) },
+                    singleLine = true,
+                )
+                OutlinedTextField(
+                    value = artist,
+                    onValueChange = { artist = it },
+                    label = { Text(stringResource(R.string.tag_artist)) },
+                    singleLine = true,
+                )
+                OutlinedTextField(
+                    value = album,
+                    onValueChange = { album = it },
+                    label = { Text(stringResource(R.string.tag_album)) },
+                    singleLine = true,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(title.trim(), artist.trim(), album.trim()) }) {
+                Text(stringResource(R.string.save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
+            }
+        },
+    )
 }
 
 @Composable

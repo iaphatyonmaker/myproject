@@ -85,4 +85,12 @@
     <string name="volume_down">Bajar volumen</string>
     <string name="tab_genres">Géneros</string>
     <string name="gapless">Gapless (sin huecos)</string>
+    <string name="edit_tags">Editar etiquetas</string>
+    <string name="tag_title">Título</string>
+    <string name="tag_artist">Artista</string>
+    <string name="tag_album">Álbum</string>
+    <string name="save">Guardar</string>
+    <string name="tags_saved">Etiquetas guardadas</string>
+    <string name="tags_error">No se pudo guardar</string>
+    <string name="write_access_denied">Permiso de escritura denegado</string>
 </resources>
