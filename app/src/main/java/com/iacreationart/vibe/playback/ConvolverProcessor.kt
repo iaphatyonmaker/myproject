@@ -182,7 +182,7 @@ class ConvolverProcessor private constructor() : BaseAudioProcessor() {
         if (irBase64 != null && frames > 0 && channels > 0 && rate > 0) {
             val ok = runCatching {
                 val bytes = android.util.Base64.decode(irBase64, android.util.Base64.NO_WRAP)
-                if (bytes.size != frames.toLong() * channels * 4L) return@runCatching false
+                if (bytes.size != frames * channels * 4) return@runCatching false
                 val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
                 val samples = FloatArray(frames * channels)
                 buf.asFloatBuffer().get(samples)

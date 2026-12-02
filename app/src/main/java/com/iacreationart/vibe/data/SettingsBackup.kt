@@ -96,9 +96,9 @@ object SettingsBackup {
                 wet = payload.convolverWet,
                 irName = payload.convolverIrName,
                 irBase64 = payload.convolverIrBase64,
-                irFrames = payload.convolverIrFrames,
-                irChannels = payload.convolverIrChannels,
-                irRate = payload.convolverIrRate,
+                frames = payload.convolverIrFrames,
+                channels = payload.convolverIrChannels,
+                rate = payload.convolverIrRate,
             )
         }
         payload
