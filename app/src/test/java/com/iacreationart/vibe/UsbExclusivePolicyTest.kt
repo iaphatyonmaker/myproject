@@ -174,7 +174,7 @@ class UsbExclusivePolicyTest {
     fun packPcmWritesInterleavedChannels() {
         val input = bytes(0x01, 0x00, 0x02, 0x00)
         val out = ByteBuffer.allocate(6)
-        UsbExclusivePolicy.packPcm(wrap(input), out, frames = 2, channels = 2, inBytesPerSample = 2, subslot = 3)
+        UsbExclusivePolicy.packPcm(wrap(input), out, frames = 1, channels = 2, inBytesPerSample = 2, subslot = 3)
         assertEquals(
             bytes(0x00, 0x01, 0x00, 0x00, 0x02, 0x00).toList(),
             outArray(out, 6).toList(),
