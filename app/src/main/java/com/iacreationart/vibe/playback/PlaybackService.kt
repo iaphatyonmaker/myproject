@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.util.Log
 import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,7 +54,16 @@ class PlaybackService : MediaLibraryService() {
     companion object {
         private const val ROOT_ID = "vibe_root"
         private const val SONGS_ID = "vibe_songs"
+        private val RECOVERABLE_CODES = setOf(
+            PlaybackException.ERROR_CODE_DECODING_FAILED,
+            PlaybackException.ERROR_CODE_DECODING_INIT_FAILED,
+            PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED,
+            PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED,
+        )
+        private const val MAX_RECOVERY_ATTEMPTS = 3
     }
+
+    private var recoveryAttempts = 0
 
     private var mediaSession: MediaLibraryService.MediaLibrarySession? = null
     private val equalizerManager = EqualizerManager.shared
@@ -100,13 +110,34 @@ class PlaybackService : MediaLibraryService() {
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY) {
                     PlayerUiState.error = ""
+                    recoveryAttempts = 0
                 }
                 equalizerManager.attach(player.audioSessionId)
                 attachVisualizer(player.audioSessionId)
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                PlayerUiState.error = error.errorCodeName
+                val causeMessage = error.cause?.message ?: ""
+                PlayerUiState.error = if (causeMessage.isBlank()) {
+                    error.errorCodeName
+                } else {
+                    "${error.errorCodeName} — $causeMessage"
+                }
+                Log.e("VibePlayback", "Error ${error.errorCodeName}", error.cause ?: error)
+                val player = mediaSession?.player
+                if (player != null &&
+                    error.errorCode in RECOVERABLE_CODES &&
+                    recoveryAttempts < MAX_RECOVERY_ATTEMPTS
+                ) {
+                    recoveryAttempts++
+                    val position = player.currentPosition.coerceAtLeast(0L)
+                    runCatching {
+                        player.prepare()
+                        player.seekTo(position)
+                        player.play()
+                    }
+                    return
+                }
                 try {
                     Toast.makeText(
                         this@PlaybackService,

@@ -51,12 +51,29 @@ class VibeWidgetProvider : AppWidgetProvider() {
             manager.updateAppWidget(ids, views)
         }
 
+        private const val MAX_WIDGET_ART_SIZE = 256
+
         private fun loadArtwork(context: Context, uriString: String): Bitmap? {
             if (uriString.isBlank()) return null
             if (uriString == lastArtworkKey) return lastArtwork
             val bitmap = runCatching {
                 context.contentResolver.openInputStream(Uri.parse(uriString))?.use { input ->
-                    BitmapFactory.decodeStream(input)
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeStream(input, null, bounds)
+                    var sample = 1
+                    while (
+                        bounds.outWidth / (sample * 2) >= MAX_WIDGET_ART_SIZE &&
+                        bounds.outHeight / (sample * 2) >= MAX_WIDGET_ART_SIZE
+                    ) {
+                        sample *= 2
+                    }
+                    context.contentResolver.openInputStream(Uri.parse(uriString))?.use { raw ->
+                        BitmapFactory.decodeStream(
+                            raw,
+                            null,
+                            BitmapFactory.Options().apply { inSampleSize = sample },
+                        )
+                    }
                 }
             }.getOrNull()
             if (bitmap != null) {
