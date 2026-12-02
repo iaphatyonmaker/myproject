@@ -134,11 +134,16 @@ object UsbDacController {
 
         var i = 0
         if ((raw[i].toInt() and 0xFF) == 0x12) i += 18
+        var sawConfiguration = false
         while (i + 2 <= raw.size) {
             val len = raw[i].toInt() and 0xFF
             if (len < 2 || i + len > raw.size) break
             val type = raw[i + 1].toInt() and 0xFF
             when (type) {
+                DESC_TYPE_CONFIGURATION -> {
+                    if (sawConfiguration) break
+                    sawConfiguration = true
+                }
                 DESC_TYPE_INTERFACE -> {
                     ifaceClass = raw[i + 5].toInt() and 0xFF
                     ifaceSubclass = raw[i + 6].toInt() and 0xFF
@@ -281,7 +286,7 @@ object UsbDacController {
         clockId: Int,
         interfaceNum: Int,
     ): List<Int> {
-        val buf = ByteArray(2 + 8 * 12)
+        val buf = ByteArray(2 + 16 * 12)
         val size = runCatching {
             connection.controlTransfer(
                 0xA1,

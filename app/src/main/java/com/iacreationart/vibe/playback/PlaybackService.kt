@@ -109,8 +109,15 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private val usbProbeExecutor = Executors.newSingleThreadExecutor()
+    private val probeLock = Any()
+    private var lastProbeAt = 0L
 
     private fun probeUsbDac() {
+        val now = android.os.SystemClock.elapsedRealtime()
+        synchronized(probeLock) {
+            if (now - lastProbeAt < 500) return
+            lastProbeAt = now
+        }
         usbProbeExecutor.execute {
             val info = UsbDacController.probe(this@PlaybackService)
             AudioFormatState.usbDacInfo = info?.summary ?: ""
