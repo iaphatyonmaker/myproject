@@ -52,6 +52,9 @@ class ConvolverProcessor private constructor() : BaseAudioProcessor() {
     private var dspBroken = false
 
     @Volatile
+    private var convActive = false
+
+    @Volatile
     private var irSamples: FloatArray? = null
     private var irFrames = 0
     private var irChannels = 0
@@ -189,7 +192,7 @@ class ConvolverProcessor private constructor() : BaseAudioProcessor() {
     ): AudioProcessor.AudioFormat {
         val accepted = inputAudioFormat.encoding == C.ENCODING_PCM_16BIT ||
             inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
-        val wanted = nativeAvailable && !dspBroken && ConvolverState.enabled && ConvolverState.hasIr
+        val wanted = nativeAvailable && !dspBroken && ConvolverState.hasIr
         if (!accepted || !wanted) {
             return AudioProcessor.AudioFormat.NOT_SET
         }
@@ -198,6 +201,7 @@ class ConvolverProcessor private constructor() : BaseAudioProcessor() {
         if (!configureNativeNow()) {
             return AudioProcessor.AudioFormat.NOT_SET
         }
+        convActive = ConvolverState.enabled
         return inputAudioFormat
     }
 
@@ -207,8 +211,22 @@ class ConvolverProcessor private constructor() : BaseAudioProcessor() {
             replaceOutputBuffer(0)
             return
         }
+        val enabledNow = ConvolverState.enabled
+        if (convActive && !enabledNow) {
+            emitPendingAndPassthrough(inputBuffer)
+            convActive = false
+            return
+        }
+        if (!convActive && enabledNow) {
+            runCatching {
+                val h = ensureNative()
+                if (h != 0L) nativeReset(h)
+            }
+            convActive = true
+        }
         val outputBuffer = replaceOutputBuffer(remaining)
         val canProcess = !dspBroken &&
+            convActive &&
             sampleRate > 0 &&
             channelCount > 0 &&
             (inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT ||
@@ -250,7 +268,7 @@ class ConvolverProcessor private constructor() : BaseAudioProcessor() {
     }
 
     override fun onQueueEndOfStream() {
-        if (!isActive || dspBroken || sampleRate <= 0 || channelCount <= 0) return
+        if (!isActive || dspBroken || !convActive || sampleRate <= 0 || channelCount <= 0) return
         try {
             val h = ensureNative()
             if (h == 0L) return
@@ -276,6 +294,32 @@ class ConvolverProcessor private constructor() : BaseAudioProcessor() {
         if (nativeHandle != 0L) {
             runCatching { nativeReset(nativeHandle) }
         }
+        convActive = false
+    }
+
+    private fun emitPendingAndPassthrough(inputBuffer: ByteBuffer) {
+        val remaining = inputBuffer.remaining()
+        val encoding = inputAudioFormat.encoding
+        val smpBytes = if (encoding == C.ENCODING_PCM_FLOAT) 4 else 2
+        var extra = 0
+        if (!dspBroken && sampleRate > 0 && channelCount > 0) {
+            extra = runCatching {
+                val h = ensureNative()
+                if (h == 0L) 0 else nativePendingReal(h)
+            }.getOrDefault(0).coerceAtMost(2048) * channelCount * smpBytes
+        }
+        val outputBuffer = replaceOutputBuffer(remaining + extra)
+        var emitted = 0
+        if (extra > 0) {
+            emitted = runCatching {
+                val h = ensureNative()
+                if (h == 0L) 0 else nativeTakePending(h, outputBuffer, 0, extra, channelCount, encoding)
+            }.getOrDefault(0)
+        }
+        outputBuffer.position(emitted.coerceIn(0, remaining + extra))
+        outputBuffer.put(inputBuffer)
+        outputBuffer.flip()
+        inputBuffer.position(inputBuffer.limit())
     }
 
     private external fun nativeCreate(): Long
@@ -313,6 +357,17 @@ class ConvolverProcessor private constructor() : BaseAudioProcessor() {
         handle: Long,
         output: ByteBuffer,
         outPos: Int,
+        channels: Int,
+        encoding: Int,
+    ): Int
+
+    private external fun nativePendingReal(handle: Long): Int
+
+    private external fun nativeTakePending(
+        handle: Long,
+        output: ByteBuffer,
+        outPos: Int,
+        capacityBytes: Int,
         channels: Int,
         encoding: Int,
     ): Int

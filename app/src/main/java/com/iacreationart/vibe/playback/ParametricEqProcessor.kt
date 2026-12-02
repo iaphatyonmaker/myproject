@@ -294,6 +294,17 @@ class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
             convert24To32 = false
             return AudioProcessor.AudioFormat.NOT_SET
         }
+        convert24To32 = false
+        sampleRate = inputAudioFormat.sampleRate
+        channelCount = inputAudioFormat.channelCount
+        filterState = FloatArray(channelCount * ParametricEqState.BAND_COUNT * 4)
+        if (nativeAvailable) {
+            runCatching {
+                val h = ensureNative()
+                if (h != 0L) nativeReset(h)
+            }
+        }
+        recompute()
         if (!wanted) {
             val bitPerfectWanted = runCatching {
                 appContext?.let { AudioPrefs.isBitPerfectEnabled(it) } ?: false
@@ -308,19 +319,7 @@ class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
                     C.ENCODING_PCM_32BIT,
                 )
             }
-            return AudioProcessor.AudioFormat.NOT_SET
         }
-        convert24To32 = false
-        sampleRate = inputAudioFormat.sampleRate
-        channelCount = inputAudioFormat.channelCount
-        filterState = FloatArray(channelCount * ParametricEqState.BAND_COUNT * 4)
-        if (nativeAvailable) {
-            runCatching {
-                val h = ensureNative()
-                if (h != 0L) nativeReset(h)
-            }
-        }
-        recompute()
         return inputAudioFormat
     }
 
@@ -334,6 +333,7 @@ class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
             convertPcm24To32(inputBuffer)
             return
         }
+        updateActive()
         val outputBuffer = replaceOutputBuffer(remaining)
         val canProcess = active &&
             sampleRate > 0 &&

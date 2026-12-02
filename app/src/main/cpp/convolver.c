@@ -411,6 +411,80 @@ Java_com_iacreationart_vibe_playback_ConvolverProcessor_nativePending(
 }
 
 JNIEXPORT jint JNICALL
+Java_com_iacreationart_vibe_playback_ConvolverProcessor_nativePendingReal(
+        JNIEnv* env, jobject thiz, jlong handle) {
+    (void)env;
+    (void)thiz;
+    ConvEngine* e = (ConvEngine*)(intptr_t)handle;
+    if (!e || e->partitions <= 0) return 0;
+    pthread_mutex_lock(&e->lock);
+    int frames = e->outUsed + e->inUsed;
+    pthread_mutex_unlock(&e->lock);
+    return frames;
+}
+
+JNIEXPORT jint JNICALL
+Java_com_iacreationart_vibe_playback_ConvolverProcessor_nativeTakePending(
+        JNIEnv* env, jobject thiz, jlong handle, jobject output, jint outPos,
+        jint capacityBytes, jint channels, jint encoding) {
+    (void)thiz;
+    ConvEngine* e = (ConvEngine*)(intptr_t)handle;
+    if (!e || capacityBytes <= 0) return -1;
+    int rc = -1;
+    pthread_mutex_lock(&e->lock);
+    do {
+        if (e->partitions <= 0 || channels != e->channels) break;
+        short* out16 = NULL;
+        float* outF = NULL;
+        int smpBytes;
+        if (encoding == PCM_ENCODING_16BIT) {
+            out16 = (short*)((uint8_t*)(*env)->GetDirectBufferAddress(env, output) + outPos);
+            smpBytes = 2;
+        } else if (encoding == PCM_ENCODING_FLOAT) {
+            outF = (float*)((uint8_t*)(*env)->GetDirectBufferAddress(env, output) + outPos);
+            smpBytes = 4;
+        } else {
+            break;
+        }
+        if (!out16 && !outF) break;
+        int maxFrames = capacityBytes / (channels * smpBytes);
+        int written = 0;
+        for (; written < maxFrames && e->outUsed > 0; written++) {
+            int rIdx = e->outRead;
+            e->outRead = (rIdx + 1) % e->outCap;
+            e->outUsed--;
+            for (int ch = 0; ch < channels; ch++) {
+                float y = e->outFifo[(size_t)rIdx * channels + ch];
+                if (out16) {
+                    if (y > 1.0f) y = 1.0f;
+                    if (y < -1.0f) y = -1.0f;
+                    out16[(size_t)written * channels + ch] = (short)(y * 32767.0f);
+                } else {
+                    outF[(size_t)written * channels + ch] = y;
+                }
+            }
+        }
+        int f = 0;
+        for (; written < maxFrames && f < e->inUsed; f++, written++) {
+            for (int ch = 0; ch < channels; ch++) {
+                float x = e->inFifo[(size_t)ch * e->block + f];
+                if (out16) {
+                    if (x > 1.0f) x = 1.0f;
+                    if (x < -1.0f) x = -1.0f;
+                    out16[(size_t)written * channels + ch] = (short)(x * 32767.0f);
+                } else {
+                    outF[(size_t)written * channels + ch] = x;
+                }
+            }
+        }
+        if (f >= e->inUsed) e->inUsed = 0;
+        rc = written * channels * smpBytes;
+    } while (0);
+    pthread_mutex_unlock(&e->lock);
+    return rc;
+}
+
+JNIEXPORT jint JNICALL
 Java_com_iacreationart_vibe_playback_ConvolverProcessor_nativeDrain(
         JNIEnv* env, jobject thiz, jlong handle, jobject output, jint outPos,
         jint channels, jint encoding) {
