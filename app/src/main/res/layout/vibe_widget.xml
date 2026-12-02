@@ -44,6 +44,17 @@
             android:ellipsize="end"
             android:textColor="#B3FFFFFF"
             android:textSize="12sp" />
+
+        <ProgressBar
+            android:id="@+id/widget_progress"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:max="100"
+            android:progress="0"
+            android:progressTint="#FFFFFFFF"
+            android:progressBackgroundTint="#40FFFFFF" />
     </LinearLayout>
 
     <ImageButton

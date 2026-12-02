@@ -15,6 +15,8 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.widget.Toast
 import androidx.compose.runtime.getValue
@@ -85,6 +87,8 @@ object PlayerUiState {
     var playing by mutableStateOf(false)
     var error by mutableStateOf("")
     var artworkUri by mutableStateOf("")
+    var progressMs by mutableStateOf(0)
+    var durationMs by mutableStateOf(0)
 }
 
 class PlaybackService : MediaLibraryService() {
@@ -104,6 +108,9 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private var recoveryAttempts = 0
+
+    private val widgetTickHandler = Handler(Looper.getMainLooper())
+    private val widgetTickRunnable = Runnable { updateWidget() }
 
     private val usbReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -376,6 +383,14 @@ class PlaybackService : MediaLibraryService() {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 updateWidget()
             }
+
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int,
+            ) {
+                updateWidget()
+            }
         })
 
         player.addAnalyticsListener(object : AnalyticsListener {
@@ -549,7 +564,17 @@ class PlaybackService : MediaLibraryService() {
         PlayerUiState.artist = player.mediaMetadata.artist?.toString() ?: ""
         PlayerUiState.playing = player.isPlaying
         PlayerUiState.artworkUri = player.mediaMetadata.artworkUri?.toString() ?: ""
+        PlayerUiState.progressMs = player.currentPosition.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+        PlayerUiState.durationMs = if (player.duration == C.TIME_UNSET) {
+            0
+        } else {
+            player.duration.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+        }
         VibeWidgetProvider.update(this)
+        widgetTickHandler.removeCallbacks(widgetTickRunnable)
+        if (player.isPlaying) {
+            widgetTickHandler.postDelayed(widgetTickRunnable, 1000)
+        }
     }
 
 
@@ -707,6 +732,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        widgetTickHandler.removeCallbacksAndMessages(null)
         runCatching { unregisterReceiver(usbReceiver) }
         runCatching { usbProbeExecutor.shutdownNow() }
         mediaSession?.run {

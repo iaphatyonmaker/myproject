@@ -11,6 +11,7 @@ import android.graphics.BitmapFactory
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
+import android.view.View
 import android.widget.RemoteViews
 import com.iacreationart.vibe.R
 
@@ -48,6 +49,17 @@ class VibeWidgetProvider : AppWidgetProvider() {
                 R.id.widget_play,
                 if (PlayerUiState.playing) R.drawable.ic_widget_pause else R.drawable.ic_widget_play,
             )
+            if (PlayerUiState.durationMs > 0) {
+                views.setViewVisibility(R.id.widget_progress, View.VISIBLE)
+                views.setProgressBar(
+                    R.id.widget_progress,
+                    PlayerUiState.durationMs,
+                    PlayerUiState.progressMs,
+                    false,
+                )
+            } else {
+                views.setViewVisibility(R.id.widget_progress, View.GONE)
+            }
             views.setOnClickPendingIntent(R.id.widget_prev, pending(context, ACTION_PREV, 1))
             views.setOnClickPendingIntent(R.id.widget_play, pending(context, ACTION_TOGGLE, 2))
             views.setOnClickPendingIntent(R.id.widget_next, pending(context, ACTION_NEXT, 3))
