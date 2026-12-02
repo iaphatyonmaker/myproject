@@ -26,6 +26,7 @@ import com.iacreationart.vibe.data.Song
 import com.iacreationart.vibe.data.albumArtUri
 import com.iacreationart.vibe.data.playbackUri
 import com.iacreationart.vibe.playback.PlaybackService
+import com.iacreationart.vibe.playback.UsbDirectSession
 import kotlin.math.pow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
