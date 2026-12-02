@@ -22,7 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
-import androidx.media3.decoder.DecoderCounters
+import androidx.media3.exoplayer.DecoderCounters
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
@@ -276,7 +276,7 @@ class PlaybackService : MediaLibraryService() {
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                diagAppend("PLAYER_ERROR ${PlaybackException.errorCodeName(error.errorCode)} (${error.errorCode})")
+                diagAppend("PLAYER_ERROR code=${error.errorCode}")
                 val floatRelated = error.errorCode ==
                     PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED ||
                     error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED
@@ -368,17 +368,17 @@ class PlaybackService : MediaLibraryService() {
             override fun onAudioUnderrun(
                 eventTime: AnalyticsListener.EventTime,
                 bufferSize: Int,
-                bufferSizeBytes: Int,
-                elapsedInBufferMs: Long,
+                bufferSizeMs: Long,
+                elapsedSinceLastFeedMs: Long,
             ) {
-                diagAppend("UNDERRUN buffer=$bufferSize ms=$elapsedInBufferMs")
+                diagAppend("UNDERRUN buffer=$bufferSize ms=$bufferSizeMs sinceFeed=$elapsedSinceLastFeedMs")
             }
 
-            override fun onAudioSinkError(eventTime: AnalyticsListener.EventTime, audioSinkError: AudioSink.AudioSinkException) {
+            override fun onAudioSinkError(eventTime: AnalyticsListener.EventTime, audioSinkError: Exception) {
                 diagAppend("SINK_ERROR ${audioSinkError.message}")
             }
 
-            override fun onAudioCodecError(eventTime: AnalyticsListener.EventTime, audioCodecError: AudioSink.AudioCodecException) {
+            override fun onAudioCodecError(eventTime: AnalyticsListener.EventTime, audioCodecError: Exception) {
                 diagAppend("CODEC_ERROR ${audioCodecError.message}")
             }
 
