@@ -19,13 +19,13 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
+import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
-import androidx.media3.exoplayer.audio.AudioTrackConfig
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor
 import androidx.media3.common.MediaMetadata
@@ -84,6 +84,7 @@ class PlaybackService : MediaLibraryService() {
     private val visualizerManager = VisualizerManager.shared
     private val parametricEqProcessor = ParametricEqProcessor.shared
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
 
@@ -96,7 +97,6 @@ class PlaybackService : MediaLibraryService() {
                 context: Context,
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean,
-                enableOffload: Boolean,
             ): AudioSink {
                 return try {
                     val processors = if (AudioPrefs.isGaplessEnabled(context)) {
@@ -108,21 +108,18 @@ class PlaybackService : MediaLibraryService() {
                         ParametricEqState.gains.any { it != 0f }
                     val crossfadeActive = AudioPrefs.crossfadeSeconds(context) > 0
                     val bitPerfectWanted = AudioPrefs.isBitPerfectEnabled(context)
-                    val useOffload = enableOffload && bitPerfectWanted && !eqActive && !crossfadeActive
-                    DefaultAudioSink.Builder(context)
+                    val useOffload = bitPerfectWanted && !eqActive && !crossfadeActive
+                    val sink = DefaultAudioSink.Builder(context)
                         .setAudioProcessors(processors)
                         .setEnableFloatOutput(enableFloatOutput)
                         .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                        .setOffloadMode(
-                            if (useOffload) {
-                                DefaultAudioSink.OFFLOAD_MODE_ENABLED_GAPLESS_REQUIRED
-                            } else {
-                                DefaultAudioSink.OFFLOAD_MODE_DISABLED
-                            },
-                        )
                         .build()
+                    if (useOffload && Build.VERSION.SDK_INT >= 29) {
+                        sink.setOffloadMode(AudioSink.OFFLOAD_MODE_ENABLED_GAPLESS_REQUIRED)
+                    }
+                    sink
                 } catch (_: Throwable) {
-                    super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams, enableOffload)
+                    super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams)
                         ?: DefaultAudioSink.Builder().build()
                 }
             }
@@ -138,6 +135,23 @@ class PlaybackService : MediaLibraryService() {
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()
+
+        if (AudioPrefs.isBitPerfectEnabled(this) &&
+            AudioPrefs.crossfadeSeconds(this) <= 0 &&
+            !(ParametricEqState.enabled && ParametricEqState.gains.any { it != 0f })
+        ) {
+            player.trackSelectionParameters = player.trackSelectionParameters
+                .buildUpon()
+                .setAudioOffloadPreferences(
+                    TrackSelectionParameters.AudioOffloadPreferences.Builder()
+                        .setAudioOffloadMode(
+                            TrackSelectionParameters.AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED,
+                        )
+                        .setIsGaplessSupportRequired(true)
+                        .build(),
+                )
+                .build()
+        }
 
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
@@ -200,7 +214,7 @@ class PlaybackService : MediaLibraryService() {
             @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
             override fun onAudioTrackInitialized(
                 eventTime: AnalyticsListener.EventTime,
-                audioTrackConfig: AudioTrackConfig,
+                audioTrackConfig: AudioSink.AudioTrackConfig,
             ) {
                 AudioFormatState.offloadActive = audioTrackConfig.offload
             }
