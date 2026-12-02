@@ -17,7 +17,9 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
+import android.view.KeyEvent
 import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -105,9 +107,12 @@ class PlaybackService : MediaLibraryService() {
             PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED,
         )
         private const val MAX_RECOVERY_ATTEMPTS = 3
+        private const val DOUBLE_TAP_MS = 650L
     }
 
     private var recoveryAttempts = 0
+    private var lastToggleAt = 0L
+    private var lastToggleKey = 0
 
     private val widgetTickHandler = Handler(Looper.getMainLooper())
     private val widgetTickRunnable = Runnable { updateWidget() }
@@ -581,6 +586,34 @@ class PlaybackService : MediaLibraryService() {
     private val libraryCallback = object : MediaLibraryService.MediaLibrarySession.Callback {
 
         private val libraryExecutor = Executors.newSingleThreadExecutor()
+
+        override fun onMediaButtonEvent(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            intent: Intent,
+        ): Boolean {
+            val event = if (Build.VERSION.SDK_INT >= 33) {
+                intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT, KeyEvent::class.java)
+            } else {
+                @Suppress("DEPRECATION")
+                intent.getParcelableExtra<KeyEvent>(Intent.EXTRA_KEY_EVENT)
+            }
+            if (event != null && event.action == KeyEvent.ACTION_DOWN && isToggleKey(event.keyCode)) {
+                val now = SystemClock.elapsedRealtime()
+                if (event.keyCode == lastToggleKey && now - lastToggleAt < DOUBLE_TAP_MS) {
+                    lastToggleAt = now
+                    session.player.seekToNextMediaItem()
+                    session.player.play()
+                    return true
+                }
+                lastToggleAt = now
+                lastToggleKey = event.keyCode
+            }
+            return super.onMediaButtonEvent(session, controller, intent)
+        }
+
+        private fun isToggleKey(keyCode: Int): Boolean =
+            keyCode == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || keyCode == KeyEvent.KEYCODE_HEADSETHOOK
 
         @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
         override fun onConnect(
