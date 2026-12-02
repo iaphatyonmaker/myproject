@@ -56,7 +56,6 @@ class PlaybackService : MediaLibraryService() {
         private const val SONGS_ID = "vibe_songs"
         private val RECOVERABLE_CODES = setOf(
             PlaybackException.ERROR_CODE_DECODING_FAILED,
-            PlaybackException.ERROR_CODE_DECODING_INIT_FAILED,
             PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED,
             PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED,
         )
