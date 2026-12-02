@@ -36,6 +36,11 @@ object UsbDirectSession {
         packetsPerUrb: Int,
         numUrbs: Int,
         silenceValue: Int,
+        fbEndpoint: Int,
+        fbPacketSize: Int,
+        fbMaxPacket: Int,
+        frameOutBytes: Int,
+        freqNominal: Int,
     ): Long
 
     internal external fun nativeUsbWrite(handle: Long, buffer: ByteBuffer, len: Int): Int
@@ -148,6 +153,15 @@ object UsbDirectSession {
                 }
                 connection.controlTransfer(0x01, 0x0B, alt.altSetting, alt.ifaceNum, null, 0, 2000)
                 setSampleRate(connection, probe.info, alt, rate)
+                val fbEndpoint = alt.fbEndpoint
+                val fbPacketSize = if (fbEndpoint != 0) {
+                    if ((alt.fbMaxPacket and 0x7FF) >= 4) 4 else 3
+                } else 0
+                val freqNominal = if (packetsPerMs == 8) {
+                    ((rate shl 10) + 62) / 125
+                } else {
+                    ((rate shl 13) + 62) / 125
+                }
                 val handle = nativeUsbOpen(
                     connection.fileDescriptor,
                     alt.endpointAddress,
@@ -155,6 +169,11 @@ object UsbDirectSession {
                     PACKETS_PER_URB * packetsPerMs / 8,
                     NUM_URBS,
                     silenceValue,
+                    fbEndpoint,
+                    fbPacketSize,
+                    alt.fbMaxPacket,
+                    frameBytes,
+                    freqNominal,
                 )
                 if (handle == 0L) {
                     if (showToast) toast(context, context.getString(com.iacreationart.vibe.R.string.usb_direct_error, "URBs"))

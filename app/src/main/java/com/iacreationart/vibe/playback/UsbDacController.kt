@@ -17,6 +17,8 @@ data class UsbStreamAltInfo(
     val channels: Int,
     val isUac2: Boolean,
     val dsdRaw: Boolean,
+    val fbEndpoint: Int = 0,
+    val fbMaxPacket: Int = 0,
 )
 
 data class UsbDacInfo(
@@ -143,6 +145,8 @@ object UsbDacController {
         var hasIsoOut = false
         var endpointAddress = 0
         var maxPacketSize = 0
+        var fbEndpoint = 0
+        var fbMaxPacket = 0
     }
 
     private fun parseRawDescriptors(raw: ByteArray): Parsed? {
@@ -157,6 +161,8 @@ object UsbDacController {
         var pendingAltNum = 0
         var pendingEndpoint = 0
         var pendingMaxPacket = 0
+        var pendingFbEndpoint = 0
+        var pendingFbMaxPacket = 0
         val controlCs = mutableListOf<ByteArray>()
 
         var i = 0
@@ -178,6 +184,8 @@ object UsbDacController {
                     val altNum = raw[i + 3].toInt() and 0xFF
                     currentAlt = null
                     currentIfaceIso = false
+                    pendingFbEndpoint = 0
+                    pendingFbMaxPacket = 0
                     if (ifaceClass == CLASS_AUDIO && ifaceSubclass == SUBCLASS_STREAMING) {
                         pendingAltNum = altNum
                     }
@@ -201,6 +209,11 @@ object UsbDacController {
                             currentAlt?.endpointAddress = address
                             currentAlt?.maxPacketSize = maxPacket
                         }
+                    } else if (isIso && !isOut && (attributes and 0x0F) == 0x01) {
+                        pendingFbEndpoint = address
+                        pendingFbMaxPacket = maxPacket
+                        currentAlt?.fbEndpoint = address
+                        currentAlt?.fbMaxPacket = maxPacket
                     }
                 }
                 DESC_TYPE_CS_INTERFACE -> {
@@ -218,6 +231,8 @@ object UsbDacController {
                                 it.hasIsoOut = currentIfaceIso
                                 it.endpointAddress = pendingEndpoint
                                 it.maxPacketSize = pendingMaxPacket
+                                it.fbEndpoint = pendingFbEndpoint
+                                it.fbMaxPacket = pendingFbMaxPacket
                                 currentAlt = it
                                 streamAlts.add(it)
                             }
@@ -250,6 +265,8 @@ object UsbDacController {
                     channels = alt.channels,
                     isUac2 = alt.isUac2,
                     dsdRaw = raw,
+                    fbEndpoint = alt.fbEndpoint,
+                    fbMaxPacket = alt.fbMaxPacket,
                 ),
             )
         }
