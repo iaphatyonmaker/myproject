@@ -85,6 +85,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var bitPerfectEnabled by mutableStateOf(false)
         private set
+    var usbDacEnabled by mutableStateOf(false)
+        private set
+    var floatOutputEnabled by mutableStateOf(false)
+        private set
     private var currentGainDb: Float? = null
     private var fadeJob: Job? = null
     private var queueRestored = false
@@ -141,6 +145,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             replayGainEnabled = AudioPrefs.isReplayGainEnabled(app)
             gaplessEnabled = AudioPrefs.isGaplessEnabled(app)
             bitPerfectEnabled = AudioPrefs.isBitPerfectEnabled(app)
+            usbDacEnabled = AudioPrefs.isUsbDacEnabled(app)
+            floatOutputEnabled = AudioPrefs.isFloatOutputEnabled(app)
             crossfadeSeconds = AudioPrefs.crossfadeSeconds(app)
             syncFromController()
             applyTargetVolume()
@@ -168,6 +174,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         replayGainEnabled = AudioPrefs.isReplayGainEnabled(app)
         gaplessEnabled = AudioPrefs.isGaplessEnabled(app)
         bitPerfectEnabled = AudioPrefs.isBitPerfectEnabled(app)
+        usbDacEnabled = AudioPrefs.isUsbDacEnabled(app)
+        floatOutputEnabled = AudioPrefs.isFloatOutputEnabled(app)
         crossfadeSeconds = AudioPrefs.crossfadeSeconds(app)
         currentGainDb = null
         fadeJob?.cancel()
@@ -240,6 +248,16 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun enableBitPerfect(enabled: Boolean) {
         bitPerfectEnabled = enabled
         AudioPrefs.setBitPerfectEnabled(getApplication(), enabled)
+    }
+
+    fun enableUsbDac(enabled: Boolean) {
+        usbDacEnabled = enabled
+        AudioPrefs.setUsbDacEnabled(getApplication(), enabled)
+    }
+
+    fun enableFloatOutput(enabled: Boolean) {
+        floatOutputEnabled = enabled
+        AudioPrefs.setFloatOutputEnabled(getApplication(), enabled)
     }
 
     private fun targetVolume(): Float {

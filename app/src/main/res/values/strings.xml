@@ -98,4 +98,6 @@
     <string name="out_wired">Auriculares</string>
     <string name="out_bluetooth">Bluetooth</string>
     <string name="out_speaker">Altavoz</string>
+    <string name="usbdac">DAC USB directo (permiso exclusivo)</string>
+    <string name="float_output">Salida Float 32 bits</string>
 </resources>

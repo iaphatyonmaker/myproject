@@ -535,6 +535,26 @@ private fun SettingsMenu(
             },
         )
         DropdownMenuItem(
+            text = { Text(stringResource(R.string.usbdac)) },
+            onClick = { player.enableUsbDac(!player.usbDacEnabled) },
+            trailingIcon = {
+                Switch(
+                    checked = player.usbDacEnabled,
+                    onCheckedChange = { player.enableUsbDac(it) },
+                )
+            },
+        )
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.float_output)) },
+            onClick = { player.enableFloatOutput(!player.floatOutputEnabled) },
+            trailingIcon = {
+                Switch(
+                    checked = player.floatOutputEnabled,
+                    onCheckedChange = { player.enableFloatOutput(it) },
+                )
+            },
+        )
+        DropdownMenuItem(
             text = { Text(stringResource(R.string.backup_settings)) },
             onClick = {
                 backupLauncher.launch("vibe-music-backup.json")

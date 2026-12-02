@@ -478,12 +478,14 @@ private fun AudioFormatBadge(contentColor: Color) {
     val bitrate = AudioFormatState.bitrate
     val outputDevice = AudioFormatState.outputDevice
     val offload = AudioFormatState.offloadActive
+    val floatOut = AudioFormatState.floatActive
     if (codec.isEmpty() || sampleRate <= 0) return
     val parts = mutableListOf(codecLabel(codec))
     parts.add(String.format(Locale.US, "%.1f kHz", sampleRate / 1000f))
     if (bitrate > 0) parts.add("${bitrate / 1000} kbps")
     if (outputDevice.isNotBlank()) parts.add(outputDevice)
     if (offload) parts.add("BIT-PERFECT")
+    if (floatOut) parts.add("FLOAT 32")
     Text(
         text = parts.joinToString(" · "),
         style = MaterialTheme.typography.labelSmall,

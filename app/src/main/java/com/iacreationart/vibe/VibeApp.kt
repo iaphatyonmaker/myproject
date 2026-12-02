@@ -168,6 +168,32 @@ object AudioPrefs {
             .putBoolean(KEY_BITPERFECT, value)
             .apply()
     }
+
+    private const val KEY_USBDAC = "usbdac_enabled"
+
+    fun isUsbDacEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_USBDAC, false)
+
+    fun setUsbDacEnabled(context: Context, value: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_USBDAC, value)
+            .apply()
+    }
+
+    private const val KEY_FLOATOUT = "float_output_enabled"
+
+    fun isFloatOutputEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_FLOATOUT, false)
+
+    fun setFloatOutputEnabled(context: Context, value: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_FLOATOUT, value)
+            .apply()
+    }
 }
 
 class VibeApp : Application() {

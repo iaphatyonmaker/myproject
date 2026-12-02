@@ -1,9 +1,15 @@
 package com.iacreationart.vibe.playback
 
 import android.Manifest
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.hardware.usb.UsbConstants
+import android.hardware.usb.UsbDevice
+import android.hardware.usb.UsbManager
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -56,6 +62,7 @@ object AudioFormatState {
     var bitrate by mutableStateOf(0)
     var outputDevice by mutableStateOf("")
     var offloadActive by mutableStateOf(false)
+    var floatActive by mutableStateOf(false)
 }
 
 object PlayerUiState {
@@ -73,6 +80,7 @@ class PlaybackService : MediaLibraryService() {
         private const val SONGS_ID = "vibe_songs"
         private const val ACTION_TOGGLE_SHUFFLE = "com.iacreationart.vibe.TOGGLE_SHUFFLE"
         private const val ACTION_CYCLE_REPEAT = "com.iacreationart.vibe.CYCLE_REPEAT"
+        private const val ACTION_USB_PERMISSION = "com.iacreationart.vibe.USB_PERMISSION"
         private val RECOVERABLE_CODES = setOf(
             PlaybackException.ERROR_CODE_DECODING_FAILED,
             PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED,
@@ -82,6 +90,34 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private var recoveryAttempts = 0
+
+    private val usbReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action == UsbManager.ACTION_USB_DEVICE_ATTACHED) {
+                maybeRequestUsbPermission()
+            }
+        }
+    }
+
+    private fun maybeRequestUsbPermission() {
+        if (Build.VERSION.SDK_INT < 23 || !AudioPrefs.isUsbDacEnabled(this)) return
+        val manager = getSystemService(Context.USB_SERVICE) as? UsbManager ?: return
+        for (device in manager.deviceList.values) {
+            if (!isAudioUsbDevice(device) || manager.hasPermission(device)) continue
+            val flags = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
+            val intent = Intent(ACTION_USB_PERMISSION).setPackage(packageName)
+            val pendingIntent = PendingIntent.getBroadcast(this, 0, intent, flags)
+            runCatching { manager.requestPermission(device, pendingIntent) }
+        }
+    }
+
+    private fun isAudioUsbDevice(device: UsbDevice): Boolean {
+        if (device.deviceClass == UsbConstants.USB_CLASS_AUDIO) return true
+        for (i in 0 until device.interfaceCount) {
+            if (device.getInterface(i).interfaceClass == UsbConstants.USB_CLASS_AUDIO) return true
+        }
+        return false
+    }
 
     private var mediaSession: MediaLibraryService.MediaLibrarySession? = null
     private val equalizerManager = EqualizerManager.shared
@@ -129,6 +165,10 @@ class PlaybackService : MediaLibraryService() {
             }
         }
 
+        if (AudioPrefs.isFloatOutputEnabled(this)) {
+            runCatching { renderersFactory.setEnableAudioFloatOutput(true) }
+        }
+
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
@@ -173,6 +213,12 @@ class PlaybackService : MediaLibraryService() {
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                if (error.errorCode in RECOVERABLE_CODES &&
+                    AudioPrefs.isFloatOutputEnabled(this@PlaybackService)
+                ) {
+                    AudioPrefs.setFloatOutputEnabled(this@PlaybackService, false)
+                    Log.w("VibePlayback", "Salida float desactivada automaticamente tras error")
+                }
                 val causeMessage = error.cause?.message ?: ""
                 PlayerUiState.error = if (causeMessage.isBlank()) {
                     error.errorCodeName
@@ -222,6 +268,7 @@ class PlaybackService : MediaLibraryService() {
                 }
                 AudioFormatState.sampleRate = format.sampleRate
                 AudioFormatState.bitrate = format.bitrate
+                AudioFormatState.floatActive = format.pcmEncoding == C.ENCODING_PCM_FLOAT
             }
 
             @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -239,6 +286,7 @@ class PlaybackService : MediaLibraryService() {
                 object : AudioDeviceCallback() {
                     override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
                         updateOutputDevice()
+                        maybeRequestUsbPermission()
                     }
 
                     override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
@@ -248,6 +296,16 @@ class PlaybackService : MediaLibraryService() {
                 null,
             )
         }
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(
+                usbReceiver,
+                IntentFilter(UsbManager.ACTION_USB_DEVICE_ATTACHED),
+                Context.RECEIVER_NOT_EXPORTED,
+            )
+        } else {
+            registerReceiver(usbReceiver, IntentFilter(UsbManager.ACTION_USB_DEVICE_ATTACHED))
+        }
+        maybeRequestUsbPermission()
         updateOutputDevice()
 
         equalizerManager.attach(player.audioSessionId)
@@ -279,8 +337,14 @@ class PlaybackService : MediaLibraryService() {
         }
         AudioFormatState.outputDevice = when {
             device == null -> ""
-            device.type == AudioDeviceInfo.TYPE_USB_DEVICE || device.type == AudioDeviceInfo.TYPE_USB_HEADSET ->
-                getString(R.string.out_usb)
+            device.type == AudioDeviceInfo.TYPE_USB_DEVICE || device.type == AudioDeviceInfo.TYPE_USB_HEADSET -> {
+                val dacName = device.productName?.takeIf { it.isNotBlank() }
+                if (dacName != null) {
+                    "${getString(R.string.out_usb)} · $dacName"
+                } else {
+                    getString(R.string.out_usb)
+                }
+            }
             device.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || device.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ->
                 getString(R.string.out_wired)
             device.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> getString(R.string.out_bluetooth)
