@@ -235,6 +235,39 @@ class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
         return count
     }
 
+    fun restoreState(
+        enabled: Boolean,
+        dither: Boolean,
+        crossfeed: Boolean,
+        gains: FloatArray,
+        freqs: FloatArray,
+        qs: FloatArray,
+    ) {
+        if (gains.size == ParametricEqState.BAND_COUNT &&
+            freqs.size == ParametricEqState.BAND_COUNT &&
+            qs.size == ParametricEqState.BAND_COUNT
+        ) {
+            ParametricEqState.freqs = FloatArray(ParametricEqState.BAND_COUNT) {
+                freqs[it].coerceIn(20f, 20000f)
+            }
+            ParametricEqState.gains = FloatArray(ParametricEqState.BAND_COUNT) {
+                gains[it].coerceIn(-12f, 12f)
+            }
+            ParametricEqState.qs = FloatArray(ParametricEqState.BAND_COUNT) {
+                qs[it].coerceIn(0.4f, 4f)
+            }
+            prefs?.edit()
+                ?.putString(KEY_FREQS, ParametricEqState.freqs.joinToString(",") { "%.1f".format(it) })
+                ?.putString(KEY_GAINS, ParametricEqState.gains.joinToString(",") { "%.2f".format(it) })
+                ?.putString(KEY_QS, ParametricEqState.qs.joinToString(",") { "%.2f".format(it) })
+                ?.apply()
+        }
+        setEnabled(enabled)
+        setDither(dither)
+        setCrossfeed(crossfeed)
+        recompute()
+    }
+
     val crossfeedActive: Boolean
         get() = ParametricEqState.crossfeedEnabled && nativeAvailable
 

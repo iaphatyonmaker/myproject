@@ -166,6 +166,50 @@ class ConvolverProcessor private constructor() : BaseAudioProcessor() {
         return true
     }
 
+    fun restoreState(
+        context: Context,
+        enabled: Boolean?,
+        wet: Float?,
+        irName: String?,
+        irBase64: String?,
+        frames: Int,
+        channels: Int,
+        rate: Int,
+    ) {
+        init(context)
+        val p = prefs ?: return
+        wet?.let { setWet(it.coerceIn(0f, 1f)) }
+        if (irBase64 != null && frames > 0 && channels > 0 && rate > 0) {
+            val ok = runCatching {
+                val bytes = android.util.Base64.decode(irBase64, android.util.Base64.NO_WRAP)
+                if (bytes.size != frames.toLong() * channels * 4L) return@runCatching false
+                val buf = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN)
+                val samples = FloatArray(frames * channels)
+                buf.asFloatBuffer().get(samples)
+                irSamples = samples
+                this.irFrames = frames
+                irChannels = channels
+                irRate = rate
+                File(context.filesDir, IR_FILE).writeBytes(bytes)
+                ConvolverState.irName = irName ?: ""
+                ConvolverState.hasIr = true
+                p.edit()
+                    .putString(KEY_IR_NAME, ConvolverState.irName)
+                    .putInt(KEY_IR_FRAMES, frames)
+                    .putInt(KEY_IR_CHANNELS, channels)
+                    .putInt(KEY_IR_RATE, rate)
+                    .apply()
+                dspBroken = false
+                if (sampleRate > 0 && !configureNativeNow()) {
+                    dspBroken = true
+                }
+                true
+            }.getOrDefault(false)
+            if (!ok) return
+        }
+        enabled?.let { setEnabled(it) }
+    }
+
     fun clearIr() {
         irSamples = null
         irFrames = 0
