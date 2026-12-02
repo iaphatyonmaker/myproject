@@ -15,10 +15,16 @@ object ThemeState {
         private set
     var dynamicAccent by mutableStateOf(true)
         private set
+    var amoled by mutableStateOf(false)
+        private set
+    var accentIndex by mutableStateOf(0)
+        private set
 
     private const val PREFS_NAME = "theme_prefs"
     private const val KEY_MODE = "mode"
     private const val KEY_DYNAMIC = "dynamic_accent"
+    private const val KEY_AMOLED = "amoled"
+    private const val KEY_ACCENT = "accent_index"
 
     fun load(context: Context) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -26,6 +32,8 @@ object ThemeState {
             ThemeMode.valueOf(prefs.getString(KEY_MODE, ThemeMode.SYSTEM.name) ?: ThemeMode.SYSTEM.name)
         }.getOrDefault(ThemeMode.SYSTEM)
         dynamicAccent = prefs.getBoolean(KEY_DYNAMIC, true)
+        amoled = prefs.getBoolean(KEY_AMOLED, false)
+        accentIndex = prefs.getInt(KEY_ACCENT, 0)
     }
 
     fun setMode(context: Context, value: ThemeMode) {
@@ -38,11 +46,23 @@ object ThemeState {
         persist(context)
     }
 
+    fun setAmoled(context: Context, value: Boolean) {
+        amoled = value
+        persist(context)
+    }
+
+    fun setAccentIndex(context: Context, value: Int) {
+        accentIndex = value
+        persist(context)
+    }
+
     private fun persist(context: Context) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_MODE, mode.name)
             .putBoolean(KEY_DYNAMIC, dynamicAccent)
+            .putBoolean(KEY_AMOLED, amoled)
+            .putInt(KEY_ACCENT, accentIndex)
             .apply()
     }
 }
@@ -57,8 +77,21 @@ data class SavedQueue(
 object AudioPrefs {
     private const val PREFS_NAME = "audio_prefs"
     private const val KEY_REPLAYGAIN = "replaygain_enabled"
+    private const val KEY_CROSSFADE = "crossfade_seconds"
     private const val KEY_QUEUE = "persisted_queue"
     private val json = Json { ignoreUnknownKeys = true }
+
+    fun crossfadeSeconds(context: Context): Int =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getInt(KEY_CROSSFADE, 0)
+            .coerceIn(0, 12)
+
+    fun setCrossfadeSeconds(context: Context, value: Int) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putInt(KEY_CROSSFADE, value.coerceIn(0, 12))
+            .apply()
+    }
 
     fun isReplayGainEnabled(context: Context): Boolean =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

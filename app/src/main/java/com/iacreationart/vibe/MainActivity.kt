@@ -57,6 +57,7 @@ import com.iacreationart.vibe.ui.screens.LibraryScreen
 import com.iacreationart.vibe.ui.screens.NowPlayingScreen
 import com.iacreationart.vibe.ui.screens.SongListScreen
 import com.iacreationart.vibe.ui.theme.VibeMusicTheme
+import com.iacreationart.vibe.ui.theme.accentColor
 
 @UnstableApi
 class MainActivity : ComponentActivity() {
@@ -93,7 +94,11 @@ class MainActivity : ComponentActivity() {
             ThemeMode.LIGHT -> false
             ThemeMode.SYSTEM -> isSystemInDarkTheme()
         }
-        VibeMusicTheme(darkTheme = darkTheme) {
+        VibeMusicTheme(
+            darkTheme = darkTheme,
+            amoled = ThemeState.amoled,
+            accent = if (ThemeState.dynamicAccent) null else accentColor(ThemeState.accentIndex),
+        ) {
             val context = LocalContext.current
             var granted by remember {
                 mutableStateOf(hasAudioPermission(context))
