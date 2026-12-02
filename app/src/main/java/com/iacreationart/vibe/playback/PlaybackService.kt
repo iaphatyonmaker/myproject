@@ -20,8 +20,18 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.common.MediaMetadata
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
+import com.google.common.collect.ImmutableList
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
+import com.iacreationart.vibe.R
+import com.iacreationart.vibe.data.MediaRepository
+import com.iacreationart.vibe.data.Song
+import com.iacreationart.vibe.player.toMediaItem
+import java.util.concurrent.Executors
 
 object AudioFormatState {
     var codec by mutableStateOf("")
@@ -34,11 +44,17 @@ object PlayerUiState {
     var artist by mutableStateOf("")
     var playing by mutableStateOf(false)
     var error by mutableStateOf("")
+    var artworkUri by mutableStateOf("")
 }
 
-class PlaybackService : MediaSessionService() {
+class PlaybackService : MediaLibraryService() {
 
-    private var mediaSession: MediaSession? = null
+    companion object {
+        private const val ROOT_ID = "vibe_root"
+        private const val SONGS_ID = "vibe_songs"
+    }
+
+    private var mediaSession: MediaLibraryService.MediaLibrarySession? = null
     private val equalizerManager = EqualizerManager.shared
     private val visualizerManager = VisualizerManager.shared
     private val parametricEqProcessor = ParametricEqProcessor.shared
@@ -120,11 +136,12 @@ class PlaybackService : MediaSessionService() {
         equalizerManager.attach(player.audioSessionId)
         attachVisualizer(player.audioSessionId)
 
-        mediaSession = MediaSession.Builder(this, player).build()
+        mediaSession = MediaLibraryService.MediaLibrarySession.Builder(this, player, libraryCallback)
+            .build()
         updateWidget()
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibraryService.MediaLibrarySession? =
         mediaSession
 
     private fun attachVisualizer(sessionId: Int) {
@@ -145,7 +162,92 @@ class PlaybackService : MediaSessionService() {
         PlayerUiState.title = player.mediaMetadata.title?.toString() ?: ""
         PlayerUiState.artist = player.mediaMetadata.artist?.toString() ?: ""
         PlayerUiState.playing = player.isPlaying
+        PlayerUiState.artworkUri = player.mediaMetadata.artworkUri?.toString() ?: ""
         VibeWidgetProvider.update(this)
+    }
+
+
+    private val libraryCallback = object : MediaLibraryService.MediaLibrarySession.Callback {
+
+        private val libraryExecutor = Executors.newSingleThreadExecutor()
+
+        private fun loadSongs(): List<Song> =
+            runCatching { MediaRepository.loadSongs(this@PlaybackService) }.getOrDefault(emptyList())
+
+        private fun songsNode(): MediaItem =
+            MediaItem.Builder()
+                .setMediaId(SONGS_ID)
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle(getString(R.string.tab_songs))
+                        .setIsBrowsable(true)
+                        .setIsPlayable(false)
+                        .build(),
+                )
+                .build()
+
+        override fun onGetLibraryRoot(
+            session: MediaLibraryService.MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            params: MediaLibraryService.LibraryParams?,
+        ): ListenableFuture<LibraryResult<MediaItem>> {
+            val root = MediaItem.Builder()
+                .setMediaId(ROOT_ID)
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle(getString(R.string.app_name))
+                        .setIsBrowsable(true)
+                        .setIsPlayable(false)
+                        .build(),
+                )
+                .build()
+            return Futures.immediateFuture(LibraryResult.ofItem(root, params))
+        }
+
+        override fun onGetItem(
+            session: MediaLibraryService.MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            mediaId: String,
+        ): ListenableFuture<LibraryResult<MediaItem>> {
+            val item = loadSongs().firstOrNull { it.id.toString() == mediaId }?.toMediaItem()
+            return if (item != null) {
+                Futures.immediateFuture(LibraryResult.ofItem(item, null))
+            } else {
+                Futures.immediateFuture(LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE))
+            }
+        }
+
+        override fun onGetChildren(
+            session: MediaLibraryService.MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            parentId: String,
+            page: Int,
+            pageSize: Int,
+            params: MediaLibraryService.LibraryParams?,
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            return Futures.submit({
+                if (parentId == ROOT_ID) {
+                    LibraryResult.ofItemList(ImmutableList.of(songsNode()), params)
+                } else if (parentId == SONGS_ID) {
+                    LibraryResult.ofItemList(ImmutableList.copyOf(loadSongs().map { it.toMediaItem() }), params)
+                } else {
+                    LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE)
+                }
+            }, libraryExecutor)
+        }
+
+        override fun onAddMediaItems(
+            mediaSession: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: List<MediaItem>,
+        ): ListenableFuture<List<MediaItem>> {
+            return Futures.submit({
+                val byId = loadSongs().associateBy { it.id.toString() }
+                mediaItems.mapNotNull { item ->
+                    byId[item.mediaId]?.toMediaItem() ?: item.takeIf { it.localConfiguration != null }
+                }
+            }, libraryExecutor)
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
