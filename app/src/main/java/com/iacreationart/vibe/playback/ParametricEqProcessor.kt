@@ -271,6 +271,12 @@ class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
     val crossfeedActive: Boolean
         get() = ParametricEqState.crossfeedEnabled && nativeAvailable
 
+    val diagActive: Boolean
+        get() = active
+
+    val diagBroken: Boolean
+        get() = dspBroken
+
     private fun updateActive() {
         active = !dspBroken &&
             ((ParametricEqState.enabled && coeffs.any { it.gainDb != 0f }) ||

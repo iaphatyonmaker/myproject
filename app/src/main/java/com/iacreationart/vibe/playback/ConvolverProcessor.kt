@@ -54,6 +54,12 @@ class ConvolverProcessor private constructor() : BaseAudioProcessor() {
     @Volatile
     private var convActive = false
 
+    val diagActive: Boolean
+        get() = convActive
+
+    val diagBroken: Boolean
+        get() = dspBroken
+
     @Volatile
     private var irSamples: FloatArray? = null
     private var irFrames = 0

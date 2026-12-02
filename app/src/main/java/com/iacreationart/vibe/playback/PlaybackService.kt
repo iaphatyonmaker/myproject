@@ -159,7 +159,13 @@ class PlaybackService : MediaLibraryService() {
             val prefs = "safe=${AudioPrefs.isSafeAudioMode(this)} bit=${AudioPrefs.isBitPerfectEnabled(this)} " +
                 "float=${AudioPrefs.isFloatOutputEnabled(this)} gap=${AudioPrefs.isGaplessEnabled(this)} " +
                 "usb=${AudioPrefs.isUsbDacEnabled(this)} dop=${AudioPrefs.isDsdDopEnabled(this)} " +
-                "cf=${AudioPrefs.crossfadeSeconds(this)}"
+                "cf=${AudioPrefs.crossfadeSeconds(this)} " +
+                "eq=${ParametricEqState.enabled}/" +
+                "${ParametricEqState.gains.count { it != 0f }}b " +
+                "cfw=${ParametricEqState.crossfeedEnabled} " +
+                "eqAct=${parametricEqProcessor.diagActive} eqBrk=${parametricEqProcessor.diagBroken} " +
+                "conv=${ConvolverState.enabled} hasIr=${ConvolverState.hasIr} " +
+                "wet=${ConvolverState.wet} convAct=${convolverProcessor.diagActive} convBrk=${convolverProcessor.diagBroken}"
             val ts = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US).format(Date())
             f.appendText("$ts $prefs | $line\n")
         }
