@@ -1,12 +1,14 @@
 package com.iacreationart.vibe.playback
 
 import android.content.Context
+import android.os.Build
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
+import com.iacreationart.vibe.AudioPrefs
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
@@ -54,6 +56,12 @@ class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
     private var sampleRate = 0
     private var channelCount = 0
     private var filterState = FloatArray(0)
+
+    @Volatile
+    private var appContext: Context? = null
+
+    @Volatile
+    private var convert24To32 = false
 
     @Volatile
     private var nativeHandle = 0L
@@ -121,6 +129,7 @@ class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
     private var dspBroken = false
 
     fun init(context: Context) {
+        appContext = context.applicationContext
         if (prefs != null) return
         prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val p = prefs ?: return
@@ -255,9 +264,27 @@ class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
         val wanted = !dspBroken &&
             ((ParametricEqState.enabled && ParametricEqState.gains.any { it != 0f }) ||
                 (ParametricEqState.crossfeedEnabled && nativeAvailable))
-        if (!accepted || !wanted) {
+        if (!accepted) {
+            convert24To32 = false
             return AudioProcessor.AudioFormat.NOT_SET
         }
+        if (!wanted) {
+            val bitPerfectWanted = runCatching {
+                appContext?.let { AudioPrefs.isBitPerfectEnabled(it) } ?: false
+            }.getOrDefault(false)
+            convert24To32 = bitPerfectWanted &&
+                Build.VERSION.SDK_INT >= 31 &&
+                inputAudioFormat.encoding == C.ENCODING_PCM_24BIT
+            if (convert24To32) {
+                return AudioProcessor.AudioFormat(
+                    inputAudioFormat.sampleRate,
+                    inputAudioFormat.channelCount,
+                    C.ENCODING_PCM_32BIT,
+                )
+            }
+            return AudioProcessor.AudioFormat.NOT_SET
+        }
+        convert24To32 = false
         sampleRate = inputAudioFormat.sampleRate
         channelCount = inputAudioFormat.channelCount
         filterState = FloatArray(channelCount * ParametricEqState.BAND_COUNT * 4)
@@ -275,6 +302,10 @@ class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
         val remaining = inputBuffer.remaining()
         if (remaining == 0) {
             replaceOutputBuffer(0)
+            return
+        }
+        if (convert24To32) {
+            convertPcm24To32(inputBuffer)
             return
         }
         val outputBuffer = replaceOutputBuffer(remaining)
@@ -335,6 +366,38 @@ class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
         outputBuffer.put(inputBuffer)
         outputBuffer.flip()
         inputBuffer.position(inputBuffer.limit())
+    }
+
+    private fun convertPcm24To32(inputBuffer: ByteBuffer) {
+        try {
+            val channels = inputAudioFormat.channelCount
+            if (channels <= 0) {
+                replaceOutputBuffer(0)
+                inputBuffer.position(inputBuffer.limit())
+                return
+            }
+            val frames = inputBuffer.remaining() / (3 * channels)
+            val outBytes = frames * 4 * channels
+            val outputBuffer = replaceOutputBuffer(outBytes)
+            val ints = outputBuffer.order(ByteOrder.LITTLE_ENDIAN).asIntBuffer()
+            inputBuffer.order(ByteOrder.LITTLE_ENDIAN)
+            var i = 0
+            repeat(frames * channels) {
+                val b0 = inputBuffer.get().toInt() and 0xFF
+                val b1 = inputBuffer.get().toInt() and 0xFF
+                val b2 = inputBuffer.get().toInt() and 0xFF
+                val raw24 = b0 or (b1 shl 8) or (b2 shl 16)
+                ints.put(i, raw24 shl 8)
+                i++
+            }
+            outputBuffer.position(0)
+            outputBuffer.limit(outBytes)
+            inputBuffer.position(inputBuffer.limit())
+        } catch (_: Throwable) {
+            convert24To32 = false
+            replaceOutputBuffer(0)
+            inputBuffer.position(inputBuffer.limit())
+        }
     }
 
     private fun process(inputBuffer: ByteBuffer, outputBuffer: ByteBuffer, remaining: Int) {

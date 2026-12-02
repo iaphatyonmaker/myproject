@@ -115,6 +115,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.media3.common.C
 import androidx.media3.common.Player
 import coil.compose.AsyncImage
 import com.iacreationart.vibe.R
@@ -480,6 +481,8 @@ private fun AudioFormatBadge(contentColor: Color) {
     val offload = AudioFormatState.offloadActive
     val floatOut = AudioFormatState.floatActive
     val dopActive = AudioFormatState.dopActive
+    val outputRate = AudioFormatState.outputRate
+    val outputEncoding = AudioFormatState.outputEncoding
     if (codec.isEmpty() || sampleRate <= 0) return
     val parts = mutableListOf(codecLabel(codec))
     parts.add(String.format(Locale.US, "%.1f kHz", sampleRate / 1000f))
@@ -488,6 +491,14 @@ private fun AudioFormatBadge(contentColor: Color) {
     if (offload) parts.add("BIT-PERFECT")
     if (floatOut) parts.add("FLOAT 32")
     if (dopActive) parts.add("DSD NATIVO")
+    if (outputRate > 0) {
+        if (outputRate == sampleRate) {
+            parts.add("DAC BLOQUEADO")
+        } else {
+            parts.add(String.format(Locale.US, "DAC %.1f kHz", outputRate / 1000f))
+        }
+    }
+    if (outputEncoding == C.ENCODING_PCM_32BIT) parts.add("32 BIT")
     Text(
         text = parts.joinToString(" · "),
         style = MaterialTheme.typography.labelSmall,

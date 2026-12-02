@@ -64,6 +64,8 @@ object AudioFormatState {
     var offloadActive by mutableStateOf(false)
     var floatActive by mutableStateOf(false)
     var dopActive by mutableStateOf(false)
+    var outputRate by mutableStateOf(0)
+    var outputEncoding by mutableStateOf(0)
 }
 
 object DsdPlaybackState {
@@ -297,6 +299,8 @@ class PlaybackService : MediaLibraryService() {
                 audioTrackConfig: AudioSink.AudioTrackConfig,
             ) {
                 AudioFormatState.offloadActive = audioTrackConfig.offload
+                AudioFormatState.outputRate = audioTrackConfig.sampleRate
+                AudioFormatState.outputEncoding = audioTrackConfig.encoding
             }
         })
 

@@ -252,6 +252,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun enableBitPerfect(enabled: Boolean) {
         bitPerfectEnabled = enabled
         AudioPrefs.setBitPerfectEnabled(getApplication(), enabled)
+        applyTargetVolume()
     }
 
     fun enableUsbDac(enabled: Boolean) {
@@ -270,7 +271,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun targetVolume(): Float {
-        if (!replayGainEnabled) return 1f
+        if (!replayGainEnabled || bitPerfectEnabled) return 1f
         val db = currentGainDb ?: return 1f
         return 10f.pow(db / 20f).coerceIn(0f, 1f)
     }
