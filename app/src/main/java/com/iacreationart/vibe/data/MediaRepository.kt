@@ -72,7 +72,112 @@ object MediaRepository {
         }
         val knownPaths = songs.mapTo(HashSet()) { it.path }
         songs += scanDsdFiles(context, knownPaths)
+        applyCueSheets(context, songs)
         return songs.sortedBy { it.title.lowercase() }
+    }
+
+    private val cueAudioExts = setOf(
+        "flac", "wav", "ape", "mp3", "m4a", "aac", "ogg", "opus", "wv", "aiff", "aif",
+    )
+
+    private fun applyCueSheets(context: Context, songs: MutableList<Song>) {
+        val cuePaths = mutableListOf<String>()
+        val projection = arrayOf(MediaStore.Files.FileColumns.DATA)
+        runCatching {
+            context.contentResolver.query(
+                MediaStore.Files.getContentUri("external"),
+                projection,
+                "${MediaStore.Files.FileColumns.DATA} LIKE ?",
+                arrayOf("%.cue"),
+                null,
+            )?.use { cursor ->
+                val idx = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DATA)
+                while (cursor.moveToNext()) {
+                    val p = cursor.getString(idx) ?: continue
+                    if (p.isNotEmpty()) cuePaths += p
+                }
+            }
+        }
+        if (cuePaths.isEmpty()) return
+        val byPath = songs.associateBy { it.path.lowercase() }
+        val toHide = mutableSetOf<String>()
+        val virtual = mutableListOf<Song>()
+        for (cuePath in cuePaths) {
+            val cueFile = File(cuePath)
+            val sheet = readCueSheet(cueFile) ?: continue
+            val dir = cueFile.parent ?: continue
+            for (t in sheet.tracks) {
+                val audio = resolveCueAudio(File(dir), t.file) ?: continue
+                val backing = byPath[audio.absolutePath.lowercase()]
+                val id = -((cuePath + "#" + t.number).hashCode().toLong() and 0x7FFFFFFFL)
+                val duration = when {
+                    t.endMs > 0 -> t.endMs - t.startMs
+                    backing != null -> backing.durationMs - t.startMs
+                    else -> 0L
+                }
+                virtual += Song(
+                    id = id,
+                    title = t.title,
+                    artist = t.performer.ifEmpty {
+                        sheet.performer.ifEmpty { backing?.artist ?: "" }
+                    },
+                    album = sheet.album.ifEmpty { backing?.album ?: "" },
+                    albumId = backing?.albumId ?: 0L,
+                    artistId = backing?.artistId ?: 0L,
+                    durationMs = duration.coerceAtLeast(0L),
+                    track = t.number,
+                    year = backing?.year ?: 0,
+                    folder = dir,
+                    path = audio.absolutePath,
+                    sizeBytes = backing?.sizeBytes ?: audio.length(),
+                    mimeType = backing?.mimeType ?: mimeForExt(audio.extension),
+                    externalUri = backing?.externalUri ?: "file://${audio.absolutePath}",
+                    cueStartMs = t.startMs,
+                    cueEndMs = t.endMs,
+                )
+                if (backing != null) toHide += backing.path
+            }
+        }
+        if (toHide.isNotEmpty()) {
+            songs.removeAll { it.path in toHide }
+        }
+        songs += virtual
+    }
+
+    private fun readCueSheet(file: File): CueSheet? {
+        if (!file.canRead()) return null
+        val bytes = runCatching { file.readBytes() }.getOrNull() ?: return null
+        var text = String(bytes, Charsets.UTF_8)
+        if (text.contains('\uFFFD')) text = String(bytes, Charsets.ISO_8859_1)
+        return runCatching { CueParser.parse(text) }.getOrNull()
+    }
+
+    private fun resolveCueAudio(dir: File, name: String): File? {
+        if (name.isEmpty()) return null
+        val direct = File(dir, name)
+        if (direct.isFile && direct.canRead() &&
+            direct.extension.lowercase() in cueAudioExts
+        ) {
+            return direct
+        }
+        val target = name.lowercase()
+        val children = dir.listFiles() ?: return null
+        for (c in children) {
+            if (!c.isFile || !c.canRead()) continue
+            if (c.name.lowercase() == target && c.extension.lowercase() in cueAudioExts) return c
+        }
+        return null
+    }
+
+    private fun mimeForExt(ext: String): String = when (ext.lowercase()) {
+        "flac" -> "audio/flac"
+        "wav" -> "audio/wav"
+        "ape" -> "audio/ape"
+        "mp3" -> "audio/mpeg"
+        "m4a", "aac" -> "audio/mp4"
+        "ogg", "opus" -> "audio/ogg"
+        "wv" -> "audio/wavpack"
+        else -> "audio/*"
     }
 
     private fun scanDsdFiles(context: Context, knownPaths: MutableSet<String>): List<Song> {

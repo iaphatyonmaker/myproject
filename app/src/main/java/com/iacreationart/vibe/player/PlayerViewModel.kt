@@ -35,18 +35,29 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-fun Song.toMediaItem(): MediaItem = MediaItem.Builder()
-    .setMediaId(id.toString())
-    .setUri(playbackUri)
-    .setMediaMetadata(
-        MediaMetadata.Builder()
-            .setTitle(title)
-            .setArtist(artist)
-            .setAlbumTitle(album)
-            .setArtworkUri(albumArtUri(albumId))
-            .build()
-    )
-    .build()
+fun Song.toMediaItem(): MediaItem {
+    val builder = MediaItem.Builder()
+        .setMediaId(id.toString())
+        .setUri(playbackUri)
+    if (cueStartMs > 0 || cueEndMs > 0) {
+        val clipping = MediaItem.ClippingConfiguration.Builder()
+            .setStartPositionMs(cueStartMs.coerceAtLeast(0L))
+        if (cueEndMs > cueStartMs) {
+            clipping.setEndPositionMs(cueEndMs)
+        }
+        builder.setClippingConfiguration(clipping.build())
+    }
+    return builder
+        .setMediaMetadata(
+            MediaMetadata.Builder()
+                .setTitle(title)
+                .setArtist(artist)
+                .setAlbumTitle(album)
+                .setArtworkUri(albumArtUri(albumId))
+                .build()
+        )
+        .build()
+}
 
 class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 

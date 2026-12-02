@@ -19,6 +19,8 @@ data class Song(
     val sizeBytes: Long,
     val mimeType: String,
     val externalUri: String? = null,
+    val cueStartMs: Long = 0,
+    val cueEndMs: Long = 0,
 )
 
 val Song.playbackUri: Uri
