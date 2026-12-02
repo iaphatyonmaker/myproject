@@ -555,6 +555,16 @@ private fun SettingsMenu(
             },
         )
         DropdownMenuItem(
+            text = { Text(stringResource(R.string.dsd_dop)) },
+            onClick = { player.enableDsdDop(!player.dsdDopEnabled) },
+            trailingIcon = {
+                Switch(
+                    checked = player.dsdDopEnabled,
+                    onCheckedChange = { player.enableDsdDop(it) },
+                )
+            },
+        )
+        DropdownMenuItem(
             text = { Text(stringResource(R.string.backup_settings)) },
             onClick = {
                 backupLauncher.launch("vibe-music-backup.json")

@@ -100,4 +100,5 @@
     <string name="out_speaker">Speaker</string>
     <string name="usbdac">Direct USB DAC (exclusive permission)</string>
     <string name="float_output">Float 32-bit output</string>
+    <string name="dsd_dop">Native DSD (DoP, Android 12+)</string>
 </resources>

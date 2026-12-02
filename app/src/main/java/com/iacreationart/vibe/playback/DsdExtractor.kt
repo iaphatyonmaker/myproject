@@ -1,5 +1,6 @@
 package com.iacreationart.vibe.playback
 
+import android.os.Build
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
@@ -54,6 +55,9 @@ class DsdExtractor : Extractor {
     private var dataSize = 0L
     private var framesTotal = 0L
     private var groupBytesPerChannel = 0
+    private var dopMode = false
+    private var dsdBitsTotal = 0L
+    private var outRate = 0
 
     private var framesPerGroup = 0
     private var expectedGroup = 0L
@@ -115,6 +119,9 @@ class DsdExtractor : Extractor {
             if (remaining < toRead) toRead = remaining
         }
         if (toRead % channels != 0L) toRead -= toRead % channels
+        if (dopMode && !isDsf && toRead % (2L * channels) != 0L) {
+            toRead -= toRead % (2L * channels)
+        }
         if (toRead <= 0) return Extractor.RESULT_END_OF_INPUT
 
         val n = toRead.toInt()
@@ -123,7 +130,13 @@ class DsdExtractor : Extractor {
             if (!input.readFully(inBytes, 0, n, true)) return Extractor.RESULT_END_OF_INPUT
             inBuffer!!.clear()
             outBuffer!!.clear()
-            val decoded = if (isDsf) {
+            val decoded = if (dopMode) {
+                if (isDsf) {
+                    d.decodeDopDsfBlock(inBuffer!!, n / channels, outBuffer!!)
+                } else {
+                    d.decodeDopDff(inBuffer!!, n, outBuffer!!)
+                }
+            } else if (isDsf) {
                 d.decodeDsfBlock(inBuffer!!, n / channels, outBuffer!!)
             } else {
                 d.decodeDff(inBuffer!!, n, outBuffer!!)
@@ -137,7 +150,7 @@ class DsdExtractor : Extractor {
         val remainingFrames = (framesTotal - framesEmitted).coerceAtMost(frames.toLong()).toInt()
         if (remainingFrames <= 0) return Extractor.RESULT_END_OF_INPUT
 
-        val sampleBytes = remainingFrames * channels * 2
+        val sampleBytes = remainingFrames * channels * (if (dopMode) 3 else 2)
         outBuffer!!.position(0)
         outBuffer!!.limit(sampleBytes)
         outBuffer!!.get(pcmBytes, 0, sampleBytes)
@@ -145,7 +158,7 @@ class DsdExtractor : Extractor {
         pba.reset(pcmBytes, sampleBytes)
         to.sampleData(pba, sampleBytes)
         framesEmitted += remainingFrames
-        ptsUs = framesEmitted * 1_000_000L / pcmRate
+        ptsUs = framesEmitted * 1_000_000L / outRate
         to.sampleMetadata(ptsUs, C.BUFFER_FLAG_KEY_FRAME, sampleBytes, 0, null)
         expectedGroup = group + 1
         return Extractor.RESULT_CONTINUE
@@ -166,7 +179,7 @@ class DsdExtractor : Extractor {
     private fun alignToGroup(group: Long) {
         expectedGroup = group
         framesEmitted = (group * framesPerGroup).toLong().coerceAtMost(framesTotal)
-        ptsUs = framesEmitted * 1_000_000L / pcmRate
+        ptsUs = framesEmitted * 1_000_000L / outRate
         decoder?.reset()
     }
 
@@ -181,11 +194,29 @@ class DsdExtractor : Extractor {
             invalid = true
             return
         }
+        dopMode = DsdPlaybackState.dopEnabled && Build.VERSION.SDK_INT >= 31
+        outRate = if (dopMode) dsdRate / 16 else pcmRate
+        framesTotal = if (dsdBitsTotal == Long.MAX_VALUE) {
+            Long.MAX_VALUE
+        } else if (dopMode) {
+            dsdBitsTotal / 16
+        } else {
+            dsdBitsTotal / decim
+        }
+        framesPerGroup = if (dopMode) groupBytesPerChannel / 2 else groupBytesPerChannel * 8 / decim
+        if (framesPerGroup <= 0 || outRate <= 0) {
+            invalid = true
+            return
+        }
+        val outFrames = framesPerGroup * channels
+        val bytesPerSample = if (dopMode) 3 else 2
+        outBuffer = ByteBuffer.allocateDirect(outFrames * bytesPerSample)
+        pcmBytes = ByteArray(outFrames * bytesPerSample)
         track.format(
             Format.Builder()
                 .setSampleMimeType(MimeTypes.AUDIO_RAW)
-                .setPcmEncoding(C.ENCODING_PCM_16BIT)
-                .setSampleRate(pcmRate)
+                .setPcmEncoding(if (dopMode) C.ENCODING_PCM_24BIT else C.ENCODING_PCM_16BIT)
+                .setSampleRate(outRate)
                 .setChannelCount(channels)
                 .setCodecs("DSD")
                 .setAverageBitrate(dsdRate * channels)
@@ -196,12 +227,12 @@ class DsdExtractor : Extractor {
                 if (framesTotal == Long.MAX_VALUE) {
                     C.TIME_UNSET
                 } else {
-                    framesTotal * 1_000_000L / pcmRate
+                    framesTotal * 1_000_000L / outRate
                 },
                 dataStart,
                 groupBytesPerChannel.toLong() * channels,
                 framesPerGroup,
-                pcmRate,
+                outRate,
             ),
         )
         output?.endTracks()
@@ -209,7 +240,6 @@ class DsdExtractor : Extractor {
 
     private fun computeRates() {
         decim = dsdRate / pcmRate
-        framesPerGroup = groupBytesPerChannel * 8 / decim
     }
 
     private fun parseHeader(input: ExtractorInput): Boolean {
@@ -239,10 +269,6 @@ class DsdExtractor : Extractor {
         if (pcmRate <= 0) return false
         if (groupBytesPerChannel <= 0) return false
         computeRates()
-        if (framesPerGroup <= 0) return false
-        val outFrames = framesPerGroup * channels
-        outBuffer = ByteBuffer.allocateDirect(outFrames * 2)
-        pcmBytes = ByteArray(outFrames * 2)
         inBuffer = ByteBuffer.allocateDirect(groupBytesPerChannel * channels)
         inBytes = ByteArray(groupBytesPerChannel * channels)
         return true
@@ -263,7 +289,7 @@ class DsdExtractor : Extractor {
         groupBytesPerChannel = 4096
         dataStart = 92L
         if (!finishHeader()) return false
-        framesTotal = sampleCount / decim
+        dsdBitsTotal = sampleCount
         return true
     }
 
@@ -334,7 +360,7 @@ class DsdExtractor : Extractor {
         groupBytesPerChannel = 4096
         if (!finishHeader()) return false
         val bytesPerChannel = if (dataSize > 0) dataSize / channels else -1L
-        framesTotal = if (bytesPerChannel > 0) bytesPerChannel * 8 / decim else Long.MAX_VALUE
+        dsdBitsTotal = if (bytesPerChannel > 0) bytesPerChannel * 8 else Long.MAX_VALUE
         return true
     }
 

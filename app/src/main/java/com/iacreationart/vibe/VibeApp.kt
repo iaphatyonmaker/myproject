@@ -194,6 +194,19 @@ object AudioPrefs {
             .putBoolean(KEY_FLOATOUT, value)
             .apply()
     }
+
+    private const val KEY_DSDDOP = "dsd_dop_enabled"
+
+    fun isDsdDopEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_DSDDOP, false)
+
+    fun setDsdDopEnabled(context: Context, value: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_DSDDOP, value)
+            .apply()
+    }
 }
 
 class VibeApp : Application() {

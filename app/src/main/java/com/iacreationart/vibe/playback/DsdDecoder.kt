@@ -37,6 +37,18 @@ class DsdDecoder(channels: Int, dsdRate: Int) {
         return runCatching { nativeDecodeDff(h, input, byteCount, output) }.getOrDefault(-1)
     }
 
+    fun decodeDopDsfBlock(input: ByteBuffer, blockBytes: Int, output: ByteBuffer): Int {
+        val h = handle
+        if (h == 0L) return -1
+        return runCatching { nativeDecodeDopDsfBlock(h, input, blockBytes, output) }.getOrDefault(-1)
+    }
+
+    fun decodeDopDff(input: ByteBuffer, byteCount: Int, output: ByteBuffer): Int {
+        val h = handle
+        if (h == 0L) return -1
+        return runCatching { nativeDecodeDopDff(h, input, byteCount, output) }.getOrDefault(-1)
+    }
+
     fun release() {
         val h = handle
         if (h != 0L) {
@@ -55,6 +67,20 @@ class DsdDecoder(channels: Int, dsdRate: Int) {
     ): Int
 
     private external fun nativeDecodeDff(
+        handle: Long,
+        input: ByteBuffer,
+        byteCount: Int,
+        output: ByteBuffer,
+    ): Int
+
+    private external fun nativeDecodeDopDsfBlock(
+        handle: Long,
+        input: ByteBuffer,
+        blockBytes: Int,
+        output: ByteBuffer,
+    ): Int
+
+    private external fun nativeDecodeDopDff(
         handle: Long,
         input: ByteBuffer,
         byteCount: Int,

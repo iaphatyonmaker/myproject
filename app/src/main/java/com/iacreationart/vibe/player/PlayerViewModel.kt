@@ -89,6 +89,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var floatOutputEnabled by mutableStateOf(false)
         private set
+    var dsdDopEnabled by mutableStateOf(false)
+        private set
     private var currentGainDb: Float? = null
     private var fadeJob: Job? = null
     private var queueRestored = false
@@ -147,6 +149,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             bitPerfectEnabled = AudioPrefs.isBitPerfectEnabled(app)
             usbDacEnabled = AudioPrefs.isUsbDacEnabled(app)
             floatOutputEnabled = AudioPrefs.isFloatOutputEnabled(app)
+            dsdDopEnabled = AudioPrefs.isDsdDopEnabled(app)
             crossfadeSeconds = AudioPrefs.crossfadeSeconds(app)
             syncFromController()
             applyTargetVolume()
@@ -176,6 +179,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         bitPerfectEnabled = AudioPrefs.isBitPerfectEnabled(app)
         usbDacEnabled = AudioPrefs.isUsbDacEnabled(app)
         floatOutputEnabled = AudioPrefs.isFloatOutputEnabled(app)
+        dsdDopEnabled = AudioPrefs.isDsdDopEnabled(app)
         crossfadeSeconds = AudioPrefs.crossfadeSeconds(app)
         currentGainDb = null
         fadeJob?.cancel()
@@ -258,6 +262,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun enableFloatOutput(enabled: Boolean) {
         floatOutputEnabled = enabled
         AudioPrefs.setFloatOutputEnabled(getApplication(), enabled)
+    }
+
+    fun enableDsdDop(enabled: Boolean) {
+        dsdDopEnabled = enabled
+        AudioPrefs.setDsdDopEnabled(getApplication(), enabled)
     }
 
     private fun targetVolume(): Float {

@@ -63,6 +63,11 @@ object AudioFormatState {
     var outputDevice by mutableStateOf("")
     var offloadActive by mutableStateOf(false)
     var floatActive by mutableStateOf(false)
+    var dopActive by mutableStateOf(false)
+}
+
+object DsdPlaybackState {
+    var dopEnabled by mutableStateOf(false)
 }
 
 object PlayerUiState {
@@ -130,6 +135,7 @@ class PlaybackService : MediaLibraryService() {
 
         equalizerManager.init(this)
         parametricEqProcessor.init(this)
+        DsdPlaybackState.dopEnabled = AudioPrefs.isDsdDopEnabled(this) && Build.VERSION.SDK_INT >= 31
 
         val renderersFactory = object : DefaultRenderersFactory(this) {
             @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -278,6 +284,8 @@ class PlaybackService : MediaLibraryService() {
                 AudioFormatState.sampleRate = format.sampleRate
                 AudioFormatState.bitrate = format.bitrate
                 AudioFormatState.floatActive = format.pcmEncoding == C.ENCODING_PCM_FLOAT
+                AudioFormatState.dopActive = format.pcmEncoding == C.ENCODING_PCM_24BIT &&
+                    format.codecs?.contains("DSD", ignoreCase = true) == true
             }
 
             @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)

@@ -30,6 +30,7 @@ typedef struct {
     float *scratch; /* channels * DSD_MAX_BLOCK_BYTES stage-1 outputs */
     float *stage;   /* channels * DSD_MAX_BLOCK_BYTES ping-pong per stage */
     uint32_t *rng;  /* channels, TPDF dither state */
+    uint8_t *dopMarker; /* channels, 0x05/0xFA alternation state */
 } DsdDecoder;
 
 static void dsd_free(DsdDecoder *d) {
@@ -40,10 +41,12 @@ static void dsd_free(DsdDecoder *d) {
     free(d->scratch);
     free(d->stage);
     free(d->rng);
+    free(d->dopMarker);
     free(d);
 }
 
 static void dsd_fill_silence(DsdDecoder *d) {
+    memset(d->dopMarker, 1, (size_t)d->channels);
     memset(d->hist, 0x55, (size_t)d->channels * 6);
     memset(d->hbHist, 0, sizeof(float) * (size_t)d->channels * d->stages * (DSD_HB_TAPS - 1));
 }
@@ -114,8 +117,9 @@ static jlong dsd_create(JNIEnv *env, jclass clazz, jint channels, jint dsdRate) 
     d->scratch = (float *)malloc(sizeof(float) * (size_t)d->channels * DSD_MAX_BLOCK_BYTES);
     d->stage = (float *)malloc(sizeof(float) * (size_t)d->channels * DSD_MAX_BLOCK_BYTES);
     d->rng = (uint32_t *)malloc(sizeof(uint32_t) * d->channels);
+    d->dopMarker = (uint8_t *)malloc((size_t)d->channels);
     if (d->bits == NULL || d->hist == NULL || d->hbHist == NULL || d->scratch == NULL ||
-        d->stage == NULL || d->rng == NULL) {
+        d->stage == NULL || d->rng == NULL || d->dopMarker == NULL) {
         dsd_free(d);
         return 0;
     }
@@ -267,11 +271,72 @@ static void dsd_release(JNIEnv *env, jclass clazz, jlong handle) {
     dsd_free((DsdDecoder *)(intptr_t)handle);
 }
 
+/* DoP (DSD over PCM frames): each 24-bit sample = marker 0x05/0xFA (alternating)
+   + two DSD bytes, MSB first. Output interleaved, 3 bytes per sample. */
+
+static uint8_t dsd_rev_bits(uint8_t b) {
+    b = (uint8_t)((b & 0xF0) >> 4 | (b & 0x0F) << 4);
+    b = (uint8_t)((b & 0xCC) >> 2 | (b & 0x33) << 2);
+    b = (uint8_t)((b & 0xAA) >> 1 | (b & 0x55) << 1);
+    return b;
+}
+
+/* DSF: block per channel, bits LSB first. Returns DoP samples per channel. */
+static jint dsd_decode_dop_dsf_block(JNIEnv *env, jclass clazz, jlong handle, jobject inBuf,
+                                     jint blockBytes, jobject outBuf) {
+    (void)env;
+    (void)clazz;
+    DsdDecoder *d = (DsdDecoder *)(intptr_t)handle;
+    if (d == NULL || d->dopMarker == NULL) return -1;
+    if (blockBytes < 2 || blockBytes > DSD_MAX_BLOCK_BYTES || (blockBytes & 1) != 0) return -1;
+    const uint8_t *in = (const uint8_t *)(*env)->GetDirectBufferAddress(env, inBuf);
+    uint8_t *out = (uint8_t *)(*env)->GetDirectBufferAddress(env, outBuf);
+    if (in == NULL || out == NULL) return -1;
+    const int pairs = blockBytes / 2;
+    for (int c = 0; c < d->channels; c++) {
+        const uint8_t *src = in + (size_t)c * blockBytes;
+        for (int i = 0; i + 1 < blockBytes; i += 2) {
+            const size_t idx = ((size_t)(i / 2) * d->channels + c) * 3;
+            out[idx] = d->dopMarker[c] ? 0x05 : 0xFA;
+            d->dopMarker[c] ^= 1;
+            out[idx + 1] = dsd_rev_bits(src[i]);
+            out[idx + 2] = dsd_rev_bits(src[i + 1]);
+        }
+    }
+    return (jint)pairs;
+}
+
+/* DFF: byte interleaved, MSB first. Returns DoP samples per channel. */
+static jint dsd_decode_dop_dff(JNIEnv *env, jclass clazz, jlong handle, jobject inBuf,
+                               jint byteCount, jobject outBuf) {
+    (void)env;
+    (void)clazz;
+    DsdDecoder *d = (DsdDecoder *)(intptr_t)handle;
+    if (d == NULL || d->dopMarker == NULL) return -1;
+    if (byteCount < 2 * d->channels || byteCount % (2 * d->channels) != 0) return -1;
+    const uint8_t *in = (const uint8_t *)(*env)->GetDirectBufferAddress(env, inBuf);
+    uint8_t *out = (uint8_t *)(*env)->GetDirectBufferAddress(env, outBuf);
+    if (in == NULL || out == NULL) return -1;
+    const int pairs = byteCount / (2 * d->channels);
+    for (int i = 0; i < pairs; i++) {
+        for (int c = 0; c < d->channels; c++) {
+            const size_t idx = ((size_t)i * d->channels + c) * 3;
+            out[idx] = d->dopMarker[c] ? 0x05 : 0xFA;
+            d->dopMarker[c] ^= 1;
+            out[idx + 1] = in[(size_t)(i * 2) * d->channels + c];
+            out[idx + 2] = in[(size_t)(i * 2 + 1) * d->channels + c];
+        }
+    }
+    return (jint)pairs;
+}
+
 static const JNINativeMethod kMethods[] = {
     {"nativeCreate", "(II)J", (void *)&dsd_create},
     {"nativeReset", "(J)V", (void *)&dsd_reset},
     {"nativeDecodeDsfBlock", "(JLjava/nio/ByteBuffer;ILjava/nio/ByteBuffer;)I", (void *)&dsd_decode_dsf_block},
     {"nativeDecodeDff", "(JLjava/nio/ByteBuffer;ILjava/nio/ByteBuffer;)I", (void *)&dsd_decode_dff},
+    {"nativeDecodeDopDsfBlock", "(JLjava/nio/ByteBuffer;ILjava/nio/ByteBuffer;)I", (void *)&dsd_decode_dop_dsf_block},
+    {"nativeDecodeDopDff", "(JLjava/nio/ByteBuffer;ILjava/nio/ByteBuffer;)I", (void *)&dsd_decode_dop_dff},
     {"nativeRelease", "(J)V", (void *)&dsd_release},
 };
 
