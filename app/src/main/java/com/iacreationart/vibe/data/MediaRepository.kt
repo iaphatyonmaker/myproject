@@ -75,7 +75,7 @@ object MediaRepository {
         return songs.sortedBy { it.title.lowercase() }
     }
 
-    private fun scanDsdFiles(context: Context, knownPaths: Set<String>): List<Song> {
+    private fun scanDsdFiles(context: Context, knownPaths: MutableSet<String>): List<Song> {
         val found = mutableListOf<Pair<String, Long>>()
         val projection = arrayOf(
             MediaStore.Files.FileColumns.DATA,
@@ -130,7 +130,11 @@ object MediaRepository {
         return songs
     }
 
-    private fun findDsdRecursive(dir: File?, found: MutableList<Pair<String, Long>>, known: MutableSet<String>) {
+    private fun findDsdRecursive(
+        dir: File?,
+        found: MutableList<Pair<String, Long>>,
+        known: MutableSet<String>,
+    ) {
         val files = dir?.listFiles() ?: return
         for (f in files) {
             if (f.isDirectory) {
