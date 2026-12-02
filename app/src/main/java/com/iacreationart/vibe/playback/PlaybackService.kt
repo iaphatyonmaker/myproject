@@ -215,11 +215,12 @@ class PlaybackService : MediaLibraryService() {
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean,
             ): AudioSink {
+                if (AudioPrefs.isSafeAudioMode(context)) {
+                    return super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams)
+                        ?: DefaultAudioSink.Builder(context).build()
+                }
                 return try {
-                    val safeAudio = AudioPrefs.isSafeAudioMode(context)
-                    val processors: Array<AudioProcessor> = if (safeAudio) {
-                        arrayOf()
-                    } else if (AudioPrefs.isGaplessEnabled(context)) {
+                    val processors: Array<AudioProcessor> = if (AudioPrefs.isGaplessEnabled(context)) {
                         arrayOf(parametricEqProcessor, convolverProcessor)
                     } else {
                         arrayOf(parametricEqProcessor, convolverProcessor, SilenceSkippingAudioProcessor())
@@ -230,7 +231,7 @@ class PlaybackService : MediaLibraryService() {
                     val crossfeedActive = ParametricEqState.crossfeedEnabled
                     val bitPerfectWanted = AudioPrefs.isBitPerfectEnabled(context)
                     val purePathWanted =
-                        bitPerfectWanted && !safeAudio && !eqActive && !crossfadeActive && !crossfeedActive &&
+                        bitPerfectWanted && !eqActive && !crossfadeActive && !crossfeedActive &&
                         !ConvolverState.enabled
                     val exclusiveCapable = purePathWanted && UsbDirectSession.available
                     val dacConnected = exclusiveCapable && UsbDacController.probe(context) != null
@@ -264,7 +265,11 @@ class PlaybackService : MediaLibraryService() {
             .build()
 
         val extractorsFactory = ExtractorsFactory {
-            arrayOf<Extractor>(DsdExtractor()) + DefaultExtractorsFactory().createExtractors()
+            if (AudioPrefs.isSafeAudioMode(this@PlaybackService)) {
+                DefaultExtractorsFactory().createExtractors()
+            } else {
+                arrayOf<Extractor>(DsdExtractor()) + DefaultExtractorsFactory().createExtractors()
+            }
         }
 
         val player = ExoPlayer.Builder(this, renderersFactory)
