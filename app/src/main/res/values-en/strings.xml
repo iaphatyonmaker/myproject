@@ -78,6 +78,7 @@
     <string name="crossfade_off">Crossfade off</string>
     <string name="crossfade_seconds">Crossfade %1$d s</string>
     <string name="filter_all">All</string>
+    <string name="filter_no_results">No songs match the filters</string>
     <string name="backup_settings">Backup settings</string>
     <string name="restore_settings">Restore backup</string>
     <string name="recently_played">Recently played</string>

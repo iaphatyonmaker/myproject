@@ -640,16 +640,22 @@ private fun SongsTab(
         return
     }
     var yearFilter by rememberSaveable { mutableStateOf(0) }
+    var genreFilter by rememberSaveable { mutableStateOf("") }
     val years = library.songs
         .map { it.year }
         .filter { it > 0 }
         .distinct()
         .sortedDescending()
         .take(8)
-    val shown = if (yearFilter == 0) {
-        library.songs
-    } else {
-        library.songs.filter { it.year == yearFilter }
+    val genreNames = library.genres.map { it.name }.sortedBy { it.lowercase() }
+    val genreSongIds = library.genres
+        .firstOrNull { it.name == genreFilter }
+        ?.songs
+        ?.map { it.id }
+        ?.toSet()
+    val shown = library.songs.filter { song ->
+        (yearFilter == 0 || song.year == yearFilter) &&
+            (genreSongIds?.contains(song.id) ?: (genreFilter.isEmpty()))
     }
     Column(Modifier.fillMaxSize()) {
         if (years.isNotEmpty()) {
@@ -670,6 +676,28 @@ private fun SongsTab(
                         selected = yearFilter == year,
                         onClick = { yearFilter = if (yearFilter == year) 0 else year },
                         label = { Text(year.toString()) },
+                    )
+                }
+            }
+        }
+        if (genreNames.isNotEmpty()) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilterChip(
+                    selected = genreFilter.isEmpty(),
+                    onClick = { genreFilter = "" },
+                    label = { Text(stringResource(R.string.filter_all)) },
+                )
+                genreNames.forEach { genre ->
+                    FilterChip(
+                        selected = genreFilter == genre,
+                        onClick = { genreFilter = if (genreFilter == genre) "" else genre },
+                        label = { Text(genre) },
                     )
                 }
             }
@@ -704,6 +732,17 @@ private fun SongsTab(
                     onClick = { player.play(shown, shown.indexOf(song)) },
                     onMore = { onMore(song) },
                 )
+            }
+            if (shown.isEmpty()) {
+                item(key = "no-results") {
+                    Text(
+                        stringResource(R.string.filter_no_results),
+                        Modifier.fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 24.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
