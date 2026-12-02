@@ -102,4 +102,9 @@
     <string name="float_output">Float 32-bit output</string>
     <string name="dsd_dop">Native DSD (DoP, Android 12+)</string>
     <string name="crossfeed">Crossfeed (headphones)</string>
+    <string name="usb_direct_test">Test exclusive USB</string>
+    <string name="usb_direct_no_dac">No USB DAC detected</string>
+    <string name="usb_direct_permiso">Grant DAC permission and try again</string>
+    <string name="usb_direct_ok">Exclusive USB active: tone sent to DAC (%1$s)</string>
+    <string name="usb_direct_error">Exclusive USB: %1$s</string>
 </resources>

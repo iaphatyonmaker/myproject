@@ -565,6 +565,13 @@ private fun SettingsMenu(
             },
         )
         DropdownMenuItem(
+            text = { Text(stringResource(R.string.usb_direct_test)) },
+            onClick = {
+                onDismiss()
+                player.testUsbDirect()
+            },
+        )
+        DropdownMenuItem(
             text = { Text(stringResource(R.string.backup_settings)) },
             onClick = {
                 backupLauncher.launch("vibe-music-backup.json")

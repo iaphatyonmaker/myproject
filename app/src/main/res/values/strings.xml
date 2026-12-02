@@ -102,4 +102,9 @@
     <string name="float_output">Salida Float 32 bits</string>
     <string name="dsd_dop">DSD nativo (DoP, Android 12+)</string>
     <string name="crossfeed">Crossfeed (auriculares)</string>
+    <string name="usb_direct_test">Probar USB exclusivo</string>
+    <string name="usb_direct_no_dac">No se detectó ningún DAC USB</string>
+    <string name="usb_direct_permiso">Concede permiso al DAC y vuelve a intentarlo</string>
+    <string name="usb_direct_ok">USB exclusivo activo: tono enviado al DAC (%1$s)</string>
+    <string name="usb_direct_error">USB exclusivo: %1$s</string>
 </resources>

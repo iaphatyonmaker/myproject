@@ -7,6 +7,18 @@ import android.hardware.usb.UsbDeviceConnection
 import android.hardware.usb.UsbManager
 import android.util.Log
 
+data class UsbStreamAltInfo(
+    val ifaceNum: Int,
+    val altSetting: Int,
+    val endpointAddress: Int,
+    val maxPacketSize: Int,
+    val bitDepth: Int,
+    val subslotBytes: Int,
+    val channels: Int,
+    val isUac2: Boolean,
+    val dsdRaw: Boolean,
+)
+
 data class UsbDacInfo(
     val name: String,
     val vendorId: Int,
@@ -17,6 +29,9 @@ data class UsbDacInfo(
     val sampleRates: List<Int>,
     val currentRate: Int,
     val dsdRawSupported: Boolean,
+    val clockId: Int,
+    val controlInterfaceNum: Int,
+    val streamAlts: List<UsbStreamAltInfo> = emptyList(),
 ) {
     val summary: String
         get() {
@@ -88,6 +103,9 @@ object UsbDacController {
                 sampleRates = rates,
                 currentRate = currentRate,
                 dsdRawSupported = parsed.dsdRaw,
+                clockId = parsed.clockId,
+                controlInterfaceNum = parsed.controlInterfaceNum,
+                streamAlts = parsed.streamAlts,
             )
         } finally {
             runCatching { connection.close() }
@@ -110,15 +128,21 @@ object UsbDacController {
         var clockId: Int = -1,
         var controlInterfaceNum: Int = 0,
         var uac1Rates: List<Int> = emptyList(),
+        var streamAlts: List<UsbStreamAltInfo> = emptyList(),
     )
 
     private class StreamAlt {
+        var ifaceNum = 0
+        var altSetting = 0
         var isUac2 = false
         var formatTag = 0L
         var bitDepth = 0
+        var subslotBytes = 0
         var channels = 0
         var rates = mutableListOf<Int>()
         var hasIsoOut = false
+        var endpointAddress = 0
+        var maxPacketSize = 0
     }
 
     private fun parseRawDescriptors(raw: ByteArray): Parsed? {
@@ -130,6 +154,9 @@ object UsbDacController {
         var ifaceNum = 0
         var currentAlt: StreamAlt? = null
         var currentIfaceIso = false
+        var pendingAltNum = 0
+        var pendingEndpoint = 0
+        var pendingMaxPacket = 0
         val controlCs = mutableListOf<ByteArray>()
 
         var i = 0
@@ -148,8 +175,12 @@ object UsbDacController {
                     ifaceClass = raw[i + 5].toInt() and 0xFF
                     ifaceSubclass = raw[i + 6].toInt() and 0xFF
                     ifaceNum = raw[i + 2].toInt() and 0xFF
+                    val altNum = raw[i + 3].toInt() and 0xFF
                     currentAlt = null
                     currentIfaceIso = false
+                    if (ifaceClass == CLASS_AUDIO && ifaceSubclass == SUBCLASS_STREAMING) {
+                        pendingAltNum = altNum
+                    }
                     if (ifaceClass == CLASS_AUDIO && ifaceSubclass == SUBCLASS_CONTROL) {
                         parsed.controlInterfaceNum = ifaceNum
                     }
@@ -157,11 +188,19 @@ object UsbDacController {
                 DESC_TYPE_ENDPOINT -> {
                     val attributes = raw[i + 3].toInt() and 0xFF
                     val address = raw[i + 2].toInt() and 0xFF
+                    val maxPacket = (raw[i + 4].toInt() and 0xFF) or
+                        ((raw[i + 5].toInt() and 0xFF) shl 8)
                     val isIso = (attributes and 0x03) == 0x01
                     val isOut = (address and 0x80) == 0
                     if (isIso && isOut) {
                         currentIfaceIso = true
+                        pendingEndpoint = address
+                        pendingMaxPacket = maxPacket
                         currentAlt?.hasIsoOut = true
+                        if (currentAlt?.endpointAddress == 0) {
+                            currentAlt?.endpointAddress = address
+                            currentAlt?.maxPacketSize = maxPacket
+                        }
                     }
                 }
                 DESC_TYPE_CS_INTERFACE -> {
@@ -174,7 +213,11 @@ object UsbDacController {
                         SUBCLASS_CONTROL -> controlCs.add(block)
                         SUBCLASS_STREAMING -> {
                             val alt = currentAlt ?: StreamAlt().also {
+                                it.ifaceNum = ifaceNum
+                                it.altSetting = pendingAltNum
                                 it.hasIsoOut = currentIfaceIso
+                                it.endpointAddress = pendingEndpoint
+                                it.maxPacketSize = pendingMaxPacket
                                 currentAlt = it
                                 streamAlts.add(it)
                             }
@@ -188,13 +231,29 @@ object UsbDacController {
         if (controlCs.isNotEmpty()) {
             applyControlDescriptors(controlCs, parsed)
         }
+        val altInfos = mutableListOf<UsbStreamAltInfo>()
         for (alt in streamAlts) {
             if (!alt.hasIsoOut) continue
             if (alt.bitDepth > parsed.maxBitDepth) parsed.maxBitDepth = alt.bitDepth
             if (alt.channels > parsed.maxChannels) parsed.maxChannels = alt.channels
-            if (alt.isUac2 && (alt.formatTag and UAC2_RAW_DATA_BIT) != 0L) parsed.dsdRaw = true
+            val raw = alt.isUac2 && (alt.formatTag and UAC2_RAW_DATA_BIT) != 0L
+            if (raw) parsed.dsdRaw = true
             if (!alt.isUac2) parsed.uac1Rates = (parsed.uac1Rates + alt.rates).distinct()
+            altInfos.add(
+                UsbStreamAltInfo(
+                    ifaceNum = alt.ifaceNum,
+                    altSetting = alt.altSetting,
+                    endpointAddress = alt.endpointAddress,
+                    maxPacketSize = alt.maxPacketSize,
+                    bitDepth = alt.bitDepth,
+                    subslotBytes = if (alt.subslotBytes > 0) alt.subslotBytes else alt.bitDepth / 8,
+                    channels = alt.channels,
+                    isUac2 = alt.isUac2,
+                    dsdRaw = raw,
+                ),
+            )
         }
+        parsed.streamAlts = altInfos
         return parsed
     }
 
@@ -213,11 +272,15 @@ object UsbDacController {
             }
             SUBTYPE_FORMAT_TYPE -> {
                 if (alt.isUac2) {
-                    if (bLength >= 6) alt.bitDepth = block[5].toInt() and 0xFF
+                    if (bLength >= 6) {
+                        alt.subslotBytes = block[4].toInt() and 0xFF
+                        alt.bitDepth = block[5].toInt() and 0xFF
+                    }
                 } else {
                     val formatType = block[3].toInt() and 0xFF
                     if (formatType != 0x01 || bLength < 8) return
                     alt.channels = block[4].toInt() and 0xFF
+                    alt.subslotBytes = block[5].toInt() and 0xFF
                     alt.bitDepth = block[6].toInt() and 0xFF
                     val rateCount = block[7].toInt() and 0xFF
                     if (rateCount == 0) {

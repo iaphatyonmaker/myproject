@@ -270,6 +270,10 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         AudioPrefs.setDsdDopEnabled(getApplication(), enabled)
     }
 
+    fun testUsbDirect() {
+        UsbDirectSession.playTestTone(getApplication())
+    }
+
     private fun targetVolume(): Float {
         if (!replayGainEnabled || bitPerfectEnabled) return 1f
         val db = currentGainDb ?: return 1f
