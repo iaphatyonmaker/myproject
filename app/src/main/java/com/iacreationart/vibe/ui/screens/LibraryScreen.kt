@@ -7,6 +7,7 @@ import android.os.Build
 import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -86,6 +87,7 @@ import com.iacreationart.vibe.ThemeState
 import com.iacreationart.vibe.data.SettingsBackup
 import com.iacreationart.vibe.data.TagEditor
 import com.iacreationart.vibe.data.Song
+import com.iacreationart.vibe.data.playbackUri
 import com.iacreationart.vibe.player.LibraryViewModel
 import com.iacreationart.vibe.player.PendingList
 import com.iacreationart.vibe.player.PlayerViewModel
@@ -162,7 +164,7 @@ fun LibraryScreen(
             editTagsSong = song
             runCatching {
                 val pendingIntent = MediaStore.createWriteRequest(context.contentResolver, listOf(song.playbackUri))
-                writeRequestLauncher.launch(pendingIntent.intentSender)
+                writeRequestLauncher.launch(IntentSenderRequest.Builder(pendingIntent.intentSender).build())
             }.onFailure {
                 editTagsSong = null
                 Toast.makeText(context, context.getString(R.string.tags_error), Toast.LENGTH_SHORT).show()
