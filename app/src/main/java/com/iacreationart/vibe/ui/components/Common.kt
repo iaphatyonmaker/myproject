@@ -69,6 +69,7 @@ fun SongRow(
     song: Song,
     onClick: () -> Unit,
     onMore: (() -> Unit)? = null,
+    trailingContent: (@Composable () -> Unit)? = null,
 ) {
     Row(
         modifier = Modifier
@@ -95,18 +96,22 @@ fun SongRow(
             )
         }
         Spacer(Modifier.width(8.dp))
-        Text(
-            text = formatDuration(song.durationMs),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        if (onMore != null) {
-            IconButton(onClick = onMore) {
-                Text(
-                    text = "⋯",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+        if (trailingContent != null) {
+            trailingContent()
+        } else {
+            Text(
+                text = formatDuration(song.durationMs),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (onMore != null) {
+                IconButton(onClick = onMore) {
+                    Text(
+                        text = "⋯",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }

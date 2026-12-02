@@ -111,6 +111,12 @@ class MainActivity : ComponentActivity() {
                 granted = ok
             }
 
+            LaunchedEffect(libraryViewModel.songs) {
+                if (libraryViewModel.songs.isNotEmpty()) {
+                    playerViewModel.restorePersistedQueue(libraryViewModel.songs)
+                }
+            }
+
             LaunchedEffect(granted) {
                 if (granted) {
                     libraryViewModel.refresh()

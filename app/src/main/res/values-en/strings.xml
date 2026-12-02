@@ -66,4 +66,11 @@
     <string name="preset_bass">Bass</string>
     <string name="preset_electronic">Electronic</string>
     <string name="eq_dither">Dithering (16-bit precision)</string>
+    <string name="move_up">Move up</string>
+    <string name="move_down">Move down</string>
+    <string name="remove_from_playlist">Remove from playlist</string>
+    <string name="export_playlist">Export M3U</string>
+    <string name="playlist_exported">Playlist exported</string>
+    <string name="playlist_export_error">Could not export playlist</string>
+    <string name="replaygain">ReplayGain</string>
 </resources>

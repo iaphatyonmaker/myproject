@@ -18,7 +18,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
 
-data class PendingList(val title: String, val songs: List<Song>)
+data class PendingList(
+    val title: String,
+    val songs: List<Song>,
+    val playlistId: String? = null,
+)
 
 class LibraryViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -80,6 +84,51 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     fun deletePlaylist(playlistId: String) {
         playlists = playlists.filterNot { it.id == playlistId }
         playlistStore.save(playlists)
+    }
+
+    fun removeFromPlaylist(playlistId: String, songId: Long) {
+        playlists = playlists.map { playlist ->
+            if (playlist.id == playlistId) {
+                playlist.copy(songIds = playlist.songIds - songId)
+            } else {
+                playlist
+            }
+        }
+        playlistStore.save(playlists)
+    }
+
+    fun moveInPlaylist(playlistId: String, fromIndex: Int, toIndex: Int) {
+        playlists = playlists.map { playlist ->
+            if (playlist.id == playlistId) {
+                val ids = playlist.songIds.toMutableList()
+                if (fromIndex in ids.indices && toIndex in ids.indices && fromIndex != toIndex) {
+                    val item = ids.removeAt(fromIndex)
+                    ids.add(toIndex, item)
+                }
+                playlist.copy(songIds = ids)
+            } else {
+                playlist
+            }
+        }
+        playlistStore.save(playlists)
+    }
+
+    fun m3uFor(songs: List<Song>): String {
+        val builder = StringBuilder("#EXTM3U\n")
+        songs.forEach { song ->
+            builder.append("#EXTINF:")
+                .append(song.durationMs / 1000)
+                .append(',')
+                .append(song.artist.ifBlank { song.album.ifBlank { song.title } })
+                .append(" - ")
+                .append(song.title)
+                .append('\n')
+            val location = song.path.ifBlank { song.externalUri ?: "" }
+            if (location.isNotBlank()) {
+                builder.append(location).append('\n')
+            }
+        }
+        return builder.toString()
     }
 
     fun songsOfPlaylist(playlist: Playlist): List<Song> {

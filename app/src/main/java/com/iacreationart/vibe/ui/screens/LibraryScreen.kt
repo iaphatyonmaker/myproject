@@ -114,6 +114,7 @@ fun LibraryScreen(
                     SettingsMenu(
                         expanded = showSettings,
                         onDismiss = { showSettings = false },
+                        player = player,
                     )
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -273,7 +274,11 @@ private fun SectionHeader(title: String) {
 }
 
 @Composable
-private fun SettingsMenu(expanded: Boolean, onDismiss: () -> Unit) {
+private fun SettingsMenu(
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    player: PlayerViewModel,
+) {
     val context = LocalContext.current
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         DropdownMenuItem(
@@ -306,6 +311,16 @@ private fun SettingsMenu(expanded: Boolean, onDismiss: () -> Unit) {
                 Switch(
                     checked = ThemeState.dynamicAccent,
                     onCheckedChange = { ThemeState.setDynamicAccent(context, it) },
+                )
+            },
+        )
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.replaygain)) },
+            onClick = { player.setReplayGainEnabled(!player.replayGainEnabled) },
+            trailingIcon = {
+                Switch(
+                    checked = player.replayGainEnabled,
+                    onCheckedChange = { player.setReplayGainEnabled(it) },
                 )
             },
         )
@@ -472,7 +487,11 @@ private fun PlaylistsTab(
                     }
                 },
                 modifier = Modifier.clickable {
-                    library.pendingList = PendingList(title = playlist.name, songs = playlistSongs)
+                    library.pendingList = PendingList(
+                        title = playlist.name,
+                        songs = playlistSongs,
+                        playlistId = playlist.id,
+                    )
                     onOpenList()
                 },
             )

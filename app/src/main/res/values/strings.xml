@@ -66,4 +66,11 @@
     <string name="preset_bass">Graves</string>
     <string name="preset_electronic">Electro</string>
     <string name="eq_dither">Dithering (precisión 16-bit)</string>
+    <string name="move_up">Subir</string>
+    <string name="move_down">Bajar</string>
+    <string name="remove_from_playlist">Quitar de la lista</string>
+    <string name="export_playlist">Exportar M3U</string>
+    <string name="playlist_exported">Lista exportada</string>
+    <string name="playlist_export_error">No se pudo exportar la lista</string>
+    <string name="replaygain">ReplayGain</string>
 </resources>
