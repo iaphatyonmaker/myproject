@@ -2,6 +2,7 @@ package com.iacreationart.vibe.ui.screens
 
 import android.Manifest
 import android.app.Activity
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.MediaStore
@@ -572,6 +573,23 @@ private fun SettingsMenu(
                     checked = player.safeAudioEnabled,
                     onCheckedChange = { player.enableSafeAudio(it) },
                 )
+            },
+        )
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.audio_diag)) },
+            onClick = {
+                onDismiss()
+                val text = runCatching {
+                    context.getFileStreamPath("audio_diag.txt")
+                        ?.takeIf { it.exists() }
+                        ?.readText()
+                        ?.takeLast(6000)
+                }.getOrNull().orEmpty().ifEmpty { "Sin datos" }
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, text)
+                }
+                context.startActivity(Intent.createChooser(send, null))
             },
         )
         DropdownMenuItem(

@@ -22,6 +22,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
+import androidx.media3.decoder.DecoderCounters
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MediaItem
@@ -54,6 +55,10 @@ import com.iacreationart.vibe.R
 import com.iacreationart.vibe.data.MediaRepository
 import com.iacreationart.vibe.data.Song
 import com.iacreationart.vibe.player.toMediaItem
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 
@@ -146,6 +151,19 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private var mediaSession: MediaLibraryService.MediaLibrarySession? = null
+
+    private fun diagAppend(line: String) {
+        runCatching {
+            val f = File(filesDir, "audio_diag.txt")
+            if (f.length() > 200_000L) f.delete()
+            val prefs = "safe=${AudioPrefs.isSafeAudioMode(this)} bit=${AudioPrefs.isBitPerfectEnabled(this)} " +
+                "float=${AudioPrefs.isFloatOutputEnabled(this)} gap=${AudioPrefs.isGaplessEnabled(this)} " +
+                "usb=${AudioPrefs.isUsbDacEnabled(this)} dop=${AudioPrefs.isDsdDopEnabled(this)} " +
+                "cf=${AudioPrefs.crossfadeSeconds(this)}"
+            val ts = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US).format(Date())
+            f.appendText("$ts $prefs | $line\n")
+        }
+    }
     private val equalizerManager = EqualizerManager.shared
     private val visualizerManager = VisualizerManager.shared
     private val parametricEqProcessor = ParametricEqProcessor.shared
@@ -258,6 +276,7 @@ class PlaybackService : MediaLibraryService() {
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                diagAppend("PLAYER_ERROR ${PlaybackException.errorCodeName(error.errorCode)} (${error.errorCode})")
                 val floatRelated = error.errorCode ==
                     PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED ||
                     error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED
@@ -325,6 +344,11 @@ class PlaybackService : MediaLibraryService() {
                 AudioFormatState.floatActive = format.pcmEncoding == C.ENCODING_PCM_FLOAT
                 AudioFormatState.dopActive = format.pcmEncoding == C.ENCODING_PCM_24BIT &&
                     format.codecs?.contains("DSD", ignoreCase = true) == true
+                diagAppend(
+                    "IN rate=${format.sampleRate} ch=${format.channelCount} " +
+                        "enc=0x${format.pcmEncoding.toString(16)} mime=${format.sampleMimeType} " +
+                        "codec=${format.codecs}",
+                )
             }
 
             @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -335,6 +359,35 @@ class PlaybackService : MediaLibraryService() {
                 AudioFormatState.offloadActive = audioTrackConfig.offload
                 AudioFormatState.outputRate = audioTrackConfig.sampleRate
                 AudioFormatState.outputEncoding = audioTrackConfig.encoding
+                diagAppend(
+                    "TRACK rate=${audioTrackConfig.sampleRate} " +
+                        "enc=0x${audioTrackConfig.encoding.toString(16)} offload=${audioTrackConfig.offload}",
+                )
+            }
+
+            override fun onAudioUnderrun(
+                eventTime: AnalyticsListener.EventTime,
+                bufferSize: Int,
+                bufferSizeBytes: Int,
+                elapsedInBufferMs: Long,
+            ) {
+                diagAppend("UNDERRUN buffer=$bufferSize ms=$elapsedInBufferMs")
+            }
+
+            override fun onAudioSinkError(eventTime: AnalyticsListener.EventTime, audioSinkError: AudioSink.AudioSinkException) {
+                diagAppend("SINK_ERROR ${audioSinkError.message}")
+            }
+
+            override fun onAudioCodecError(eventTime: AnalyticsListener.EventTime, audioCodecError: AudioSink.AudioCodecException) {
+                diagAppend("CODEC_ERROR ${audioCodecError.message}")
+            }
+
+            override fun onAudioDisabled(eventTime: AnalyticsListener.EventTime, decoderCounters: DecoderCounters) {
+                diagAppend(
+                    "OUT skipped=${decoderCounters.skippedInputBufferCount} " +
+                        "dropped=${decoderCounters.droppedBufferCount} " +
+                        "maxConsec=${decoderCounters.maxConsecutiveDroppedBufferCount}",
+                )
             }
         })
 

@@ -102,6 +102,7 @@
     <string name="float_output">Salida Float 32 bits</string>
     <string name="dsd_dop">DSD nativo (DoP, Android 12+)</string>
     <string name="safe_audio">Modo seguro de audio (sin DSP; requiere reiniciar)</string>
+    <string name="audio_diag">Diagnóstico de audio (compartir registro)</string>
     <string name="crossfeed">Crossfeed (auriculares)</string>
     <string name="usb_direct_test">Probar USB exclusivo</string>
     <string name="usb_direct_no_dac">No se detectó ningún DAC USB</string>
