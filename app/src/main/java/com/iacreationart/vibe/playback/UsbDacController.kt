@@ -4,8 +4,6 @@ import android.content.Context
 import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbDeviceConnection
-import android.hardware.usb.UsbEndpoint
-import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
 import android.util.Log
 
@@ -34,7 +32,13 @@ data class UsbDacInfo(
 object UsbDacController {
 
     private const val TAG = "VibeUsbDac"
+    private const val DESC_TYPE_CONFIGURATION = 0x02
+    private const val DESC_TYPE_INTERFACE = 0x04
+    private const val DESC_TYPE_ENDPOINT = 0x05
     private const val DESC_TYPE_CS_INTERFACE = 0x24
+    private const val CLASS_AUDIO = 0x01
+    private const val SUBCLASS_CONTROL = 0x01
+    private const val SUBCLASS_STREAMING = 0x02
     private const val SUBTYPE_AC_HEADER = 0x01
     private const val SUBTYPE_AS_GENERAL = 0x01
     private const val SUBTYPE_FORMAT_TYPE = 0x02
@@ -43,6 +47,7 @@ object UsbDacController {
     private const val CS_SAM_FREQ_CONTROL = 0x01
     private const val REQUEST_CUR = 0x01
     private const val REQUEST_RANGE = 0x02
+    private const val UAC2_RAW_DATA_BIT = 1L shl 31
     private val COMMON_RATES = intArrayOf(
         44100, 48000, 88200, 96000, 176400, 192000, 352800, 384000, 705600, 768000,
     )
@@ -56,74 +61,37 @@ object UsbDacController {
     private fun probeInternal(context: Context): UsbDacInfo? {
         val manager = context.getSystemService(Context.USB_SERVICE) as? UsbManager ?: return null
         val device = manager.deviceList.values.firstOrNull { isAudioDevice(it) } ?: return null
-        var uacVersion = 0
-        var maxBitDepth = 0
-        var maxChannels = 0
-        val uac1Rates = mutableSetOf<Int>()
-        var dsdRaw = false
-        var clockId = -1
-        var clockInterfaceNum = -1
+        val connection: UsbDeviceConnection =
+            if (manager.hasPermission(device)) manager.openDevice(device) ?: return null
+            else return null
+        try {
+            val raw = connection.rawDescriptors ?: return null
+            val parsed = parseRawDescriptors(raw)
+            if (parsed == null || parsed.maxBitDepth == 0) return null
 
-        for (i in 0 until device.interfaceCount) {
-            val iface = device.getInterface(i)
-            if (iface.interfaceClass != UsbConstants.USB_CLASS_AUDIO) continue
-            when (iface.interfaceSubclass) {
-                0x01 -> {
-                    val extras = iface.extras ?: continue
-                    uacVersion = uacVersion.takeIf { it != 0 }
-                        ?: parseBcdAdc(extras)
-                    for (channels in parseInputTerminalChannels(extras)) {
-                        if (channels > maxChannels) maxChannels = channels
-                    }
-                    if (uacVersion >= 200) {
-                        val clock = parseClockSourceId(extras)
-                        if (clock >= 0 && clockId < 0) {
-                            clockId = clock
-                            clockInterfaceNum = iface.id
-                        }
-                    }
-                }
-                0x02 -> {
-                    val extras = iface.extras ?: continue
-                    if (!hasIsoOutEndpoint(iface)) continue
-                    val general = parseAsGeneral(extras) ?: continue
-                    if (general.isUac2 && general.rawDataBit) dsdRaw = true
-                    val format = parseFormatType(extras, general.isUac2) ?: continue
-                    if (format.bitDepth > maxBitDepth) maxBitDepth = format.bitDepth
-                    if (format.channels > maxChannels) maxChannels = format.channels
-                    uac1Rates.addAll(format.rates)
-                }
+            var rates = parsed.uac1Rates
+            var currentRate = 0
+            if (parsed.uacVersion >= 200 && parsed.clockId >= 0) {
+                rates = queryUac2Rates(connection, parsed.clockId, parsed.controlInterfaceNum)
+                    .ifEmpty { rates }
+                currentRate = queryUac2CurrentRate(connection, parsed.clockId, parsed.controlInterfaceNum)
             }
+            rates = rates.filter { it > 0 }.distinct().sorted()
+            return UsbDacInfo(
+                name = device.productName
+                    ?: String.format("%04x:%04x", device.vendorId, device.productId),
+                vendorId = device.vendorId,
+                productId = device.productId,
+                uacVersion = parsed.uacVersion,
+                maxBitDepth = parsed.maxBitDepth,
+                maxChannels = parsed.maxChannels,
+                sampleRates = rates,
+                currentRate = currentRate,
+                dsdRawSupported = parsed.dsdRaw,
+            )
+        } finally {
+            runCatching { connection.close() }
         }
-        if (maxBitDepth == 0) return null
-
-        var rates = uac1Rates.toList()
-        var currentRate = 0
-        val connection: UsbDeviceConnection? =
-            if (manager.hasPermission(device)) manager.openDevice(device) else null
-        if (connection != null) {
-            try {
-                if (uacVersion >= 200 && clockId >= 0) {
-                    rates = queryUac2Rates(connection, clockId, clockInterfaceNum)
-                        .ifEmpty { rates }
-                    currentRate = queryUac2CurrentRate(connection, clockId, clockInterfaceNum)
-                }
-            } finally {
-                runCatching { connection.close() }
-            }
-        }
-        rates = rates.filter { it > 0 }.distinct().sorted()
-        return UsbDacInfo(
-            name = device.productName ?: String.format("%04x:%04x", device.vendorId, device.productId),
-            vendorId = device.vendorId,
-            productId = device.productId,
-            uacVersion = uacVersion,
-            maxBitDepth = maxBitDepth,
-            maxChannels = maxChannels,
-            sampleRates = rates,
-            currentRate = currentRate,
-            dsdRawSupported = dsdRaw,
-        )
     }
 
     private fun isAudioDevice(device: UsbDevice): Boolean {
@@ -134,112 +102,164 @@ object UsbDacController {
         return false
     }
 
-    private fun hasIsoOutEndpoint(iface: UsbInterface): Boolean {
-        for (e in 0 until iface.endpointCount) {
-            val ep: UsbEndpoint = iface.getEndpoint(e)
-            val isIso = ep.type == UsbConstants.USB_ENDPOINT_XFER_ISOC
-            val isOut = (ep.direction and UsbConstants.USB_ENDPOINT_DIR_MASK) == 0
-            if (isIso && isOut) return true
-        }
-        return false
+    private class Parsed(
+        var uacVersion: Int = 0,
+        var maxBitDepth: Int = 0,
+        var maxChannels: Int = 0,
+        var dsdRaw: Boolean = false,
+        var clockId: Int = -1,
+        var controlInterfaceNum: Int = 0,
+        var uac1Rates: List<Int> = emptyList(),
+    )
+
+    private class StreamAlt {
+        var isUac2 = false
+        var formatTag = 0L
+        var bitDepth = 0
+        var channels = 0
+        var rates = mutableListOf<Int>()
+        var hasIsoOut = false
     }
 
-    private fun descriptors(bytes: ByteArray): List<IntArray> {
-        val result = mutableListOf<IntArray>()
+    private fun parseRawDescriptors(raw: ByteArray): Parsed? {
+        if (raw.size < 20) return null
+        val parsed = Parsed()
+        val streamAlts = mutableListOf<StreamAlt>()
+        var ifaceClass = 0
+        var ifaceSubclass = 0
+        var ifaceNum = 0
+        var currentAlt: StreamAlt? = null
+        var currentIfaceIso = false
+        val controlCs = mutableListOf<ByteArray>()
+
         var i = 0
-        while (i + 2 < bytes.size) {
-            val len = bytes[i].toInt() and 0xFF
-            if (len < 3 || i + len > bytes.size) break
-            val type = bytes[i + 1].toInt() and 0xFF
-            val subtype = bytes[i + 2].toInt() and 0xFF
-            if (type == DESC_TYPE_CS_INTERFACE) result.add(intArrayOf(i, len, subtype))
+        if ((raw[i].toInt() and 0xFF) == 0x12) i += 18
+        while (i + 2 <= raw.size) {
+            val len = raw[i].toInt() and 0xFF
+            if (len < 2 || i + len > raw.size) break
+            val type = raw[i + 1].toInt() and 0xFF
+            when (type) {
+                DESC_TYPE_INTERFACE -> {
+                    ifaceClass = raw[i + 5].toInt() and 0xFF
+                    ifaceSubclass = raw[i + 6].toInt() and 0xFF
+                    ifaceNum = raw[i + 2].toInt() and 0xFF
+                    currentAlt = null
+                    currentIfaceIso = false
+                    if (ifaceClass == CLASS_AUDIO && ifaceSubclass == SUBCLASS_CONTROL) {
+                        parsed.controlInterfaceNum = ifaceNum
+                    }
+                }
+                DESC_TYPE_ENDPOINT -> {
+                    val attributes = raw[i + 3].toInt() and 0xFF
+                    val address = raw[i + 2].toInt() and 0xFF
+                    val isIso = (attributes and 0x03) == 0x01
+                    val isOut = (address and 0x80) == 0
+                    if (isIso && isOut) {
+                        currentIfaceIso = true
+                        currentAlt?.hasIsoOut = true
+                    }
+                }
+                DESC_TYPE_CS_INTERFACE -> {
+                    if (ifaceClass != CLASS_AUDIO) {
+                        i += len
+                        continue
+                    }
+                    val block = raw.copyOfRange(i, i + len)
+                    when (ifaceSubclass) {
+                        SUBCLASS_CONTROL -> controlCs.add(block)
+                        SUBCLASS_STREAMING -> {
+                            val alt = currentAlt ?: StreamAlt().also {
+                                it.hasIsoOut = currentIfaceIso
+                                currentAlt = it
+                                streamAlts.add(it)
+                            }
+                            applyStreamDescriptor(alt, block)
+                        }
+                    }
+                }
+            }
             i += len
         }
-        return result
-    }
-
-    private fun parseBcdAdc(extras: ByteArray): Int {
-        for ((off, len, subtype) in descriptors(extras)) {
-            if (subtype != SUBTYPE_AC_HEADER || len < 5) continue
-            return ((extras[off + 4].toInt() and 0xFF) shl 8) or (extras[off + 3].toInt() and 0xFF)
+        if (controlCs.isNotEmpty()) {
+            applyControlDescriptors(controlCs, parsed)
         }
-        return 0
-    }
-
-    private fun parseInputTerminalChannels(extras: ByteArray): List<Int> {
-        val channels = mutableListOf<Int>()
-        for ((off, len, subtype) in descriptors(extras)) {
-            if (subtype != SUBTYPE_INPUT_TERMINAL) continue
-            val bLength = extras[off].toInt() and 0xFF
-            val at = if (bLength == 12) off + 7 else if (bLength == 17) off + 8 else continue
-            channels.add(extras[at].toInt() and 0xFF)
+        for (alt in streamAlts) {
+            if (!alt.hasIsoOut) continue
+            if (alt.bitDepth > parsed.maxBitDepth) parsed.maxBitDepth = alt.bitDepth
+            if (alt.channels > parsed.maxChannels) parsed.maxChannels = alt.channels
+            if (alt.isUac2 && (alt.formatTag and UAC2_RAW_DATA_BIT) != 0L) parsed.dsdRaw = true
+            if (!alt.isUac2) parsed.uac1Rates = (parsed.uac1Rates + alt.rates).distinct()
         }
-        return channels
+        return parsed
     }
 
-    private fun parseClockSourceId(extras: ByteArray): Int {
-        for ((off, len, subtype) in descriptors(extras)) {
-            if (subtype != SUBTYPE_CLOCK_SOURCE || len < 6) continue
-            return extras[off + 3].toInt() and 0xFF
-        }
-        return -1
-    }
-
-    private class AsGeneral(val isUac2: Boolean, val formatTag: Long)
-
-    private val AsGeneral.rawDataBit: Boolean
-        get() = isUac2 && (formatTag and 0x80000000L) != 0L
-
-    private fun parseAsGeneral(extras: ByteArray): AsGeneral? {
-        for ((off, len, subtype) in descriptors(extras)) {
-            if (subtype != SUBTYPE_AS_GENERAL) continue
-            return if (len >= 16) {
-                val tag = readLe(extras, off + 9, 4)
-                AsGeneral(isUac2 = true, formatTag = tag)
-            } else if (len >= 7) {
-                val tag = readLe(extras, off + 5, 2).toLong()
-                AsGeneral(isUac2 = false, formatTag = tag)
-            } else {
-                continue
-            }
-        }
-        return null
-    }
-
-    private class FormatInfo(val bitDepth: Int, val channels: Int, val rates: List<Int>)
-
-    private fun parseFormatType(extras: ByteArray, isUac2: Boolean): FormatInfo? {
-        for ((off, len, subtype) in descriptors(extras)) {
-            if (subtype != SUBTYPE_FORMAT_TYPE) continue
-            val bLength = extras[off].toInt() and 0xFF
-            if (isUac2) {
-                if (bLength < 6) continue
-                val bitDepth = extras[off + 5].toInt() and 0xFF
-                return FormatInfo(bitDepth, 0, emptyList())
-            }
-            val formatType = extras[off + 3].toInt() and 0xFF
-            if (formatType != 0x01 || bLength < 8) continue
-            val channels = extras[off + 4].toInt() and 0xFF
-            val bitDepth = extras[off + 6].toInt() and 0xFF
-            val rateCount = extras[off + 7].toInt() and 0xFF
-            val rates = mutableListOf<Int>()
-            if (rateCount == 0) {
-                if (bLength >= 14) {
-                    val min = readLe(extras, off + 8, 3)
-                    val max = readLe(extras, off + 11, 3)
-                    rates.addAll(standardRatesInRange(min, max))
-                }
-            } else {
-                var at = off + 8
-                repeat(rateCount) {
-                    if (at + 3 > bLength + off) return@repeat
-                    rates.add(readLe(extras, at, 3))
-                    at += 3
+    private fun applyStreamDescriptor(alt: StreamAlt, block: ByteArray) {
+        val subtype = block[2].toInt() and 0xFF
+        val bLength = block[0].toInt() and 0xFF
+        when (subtype) {
+            SUBTYPE_AS_GENERAL -> {
+                if (bLength >= 16) {
+                    alt.isUac2 = true
+                    alt.formatTag = readLe(block, 9, 4).toLong() and 0xFFFFFFFFL
+                } else if (bLength >= 7) {
+                    alt.isUac2 = false
+                    alt.formatTag = readLe(block, 5, 2).toLong()
                 }
             }
-            return FormatInfo(bitDepth, channels, rates)
+            SUBTYPE_FORMAT_TYPE -> {
+                if (alt.isUac2) {
+                    if (bLength >= 6) alt.bitDepth = block[5].toInt() and 0xFF
+                } else {
+                    val formatType = block[3].toInt() and 0xFF
+                    if (formatType != 0x01 || bLength < 8) return
+                    alt.channels = block[4].toInt() and 0xFF
+                    alt.bitDepth = block[6].toInt() and 0xFF
+                    val rateCount = block[7].toInt() and 0xFF
+                    if (rateCount == 0) {
+                        if (bLength >= 14) {
+                            val min = readLe(block, 8, 3)
+                            val max = readLe(block, 11, 3)
+                            alt.rates.addAll(standardRatesInRange(min, max))
+                        }
+                    } else {
+                        var at = 8
+                        repeat(rateCount) {
+                            if (at + 3 > bLength) return@repeat
+                            alt.rates.add(readLe(block, at, 3))
+                            at += 3
+                        }
+                    }
+                }
+            }
         }
-        return null
+    }
+
+    private fun applyControlDescriptors(blocks: List<ByteArray>, parsed: Parsed) {
+        val channelCandidates = mutableListOf<Int>()
+        for (block in blocks) {
+            val subtype = block[2].toInt() and 0xFF
+            val bLength = block[0].toInt() and 0xFF
+            when (subtype) {
+                SUBTYPE_AC_HEADER -> {
+                    if (bLength >= 5 && parsed.uacVersion == 0) {
+                        parsed.uacVersion = ((block[4].toInt() and 0xFF) shl 8) or
+                            (block[3].toInt() and 0xFF)
+                    }
+                }
+                SUBTYPE_INPUT_TERMINAL -> {
+                    val at = if (bLength == 12) 7 else if (bLength == 17) 8 else continue
+                    channelCandidates.add(block[at].toInt() and 0xFF)
+                }
+                SUBTYPE_CLOCK_SOURCE -> {
+                    if (bLength >= 6 && parsed.clockId < 0) {
+                        parsed.clockId = block[3].toInt() and 0xFF
+                    }
+                }
+            }
+        }
+        for (channels in channelCandidates) {
+            if (channels > parsed.maxChannels) parsed.maxChannels = channels
+        }
     }
 
     private fun standardRatesInRange(min: Int, max: Int): List<Int> {
