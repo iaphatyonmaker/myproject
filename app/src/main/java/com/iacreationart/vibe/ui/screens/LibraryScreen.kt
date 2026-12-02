@@ -825,12 +825,13 @@ private fun ArtistsTab(
                 modifier = Modifier.fillMaxSize(),
             ) {
                 items(albums, key = { it.first }) { (albumId, albumName, albumSongs) ->
+                    val displayAlbumName = albumName.ifBlank { stringResource(R.string.unknown_album) }
                     Column(
                         Modifier
                             .clip(RoundedCornerShape(16.dp))
                             .clickable {
                                 library.pendingList = PendingList(
-                                    title = albumName.ifBlank { stringResource(R.string.unknown_album) },
+                                    title = displayAlbumName,
                                     songs = albumSongs,
                                 )
                                 onOpenList()
@@ -845,7 +846,7 @@ private fun ArtistsTab(
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = albumName.ifBlank { stringResource(R.string.unknown_album) },
+                            text = displayAlbumName,
                             style = MaterialTheme.typography.bodyMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
