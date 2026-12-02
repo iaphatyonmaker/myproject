@@ -483,11 +483,13 @@ private fun AudioFormatBadge(contentColor: Color) {
     val dopActive = AudioFormatState.dopActive
     val outputRate = AudioFormatState.outputRate
     val outputEncoding = AudioFormatState.outputEncoding
+    val usbDacInfo = AudioFormatState.usbDacInfo
     if (codec.isEmpty() || sampleRate <= 0) return
     val parts = mutableListOf(codecLabel(codec))
     parts.add(String.format(Locale.US, "%.1f kHz", sampleRate / 1000f))
     if (bitrate > 0) parts.add("${bitrate / 1000} kbps")
     if (outputDevice.isNotBlank()) parts.add(outputDevice)
+    if (usbDacInfo.isNotBlank()) parts.add(usbDacInfo)
     if (offload) parts.add("BIT-PERFECT")
     if (floatOut) parts.add("FLOAT 32")
     if (dopActive) parts.add("DSD NATIVO")

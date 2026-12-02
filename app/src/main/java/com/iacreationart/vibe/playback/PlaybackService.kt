@@ -66,6 +66,7 @@ object AudioFormatState {
     var dopActive by mutableStateOf(false)
     var outputRate by mutableStateOf(0)
     var outputEncoding by mutableStateOf(0)
+    var usbDacInfo by mutableStateOf("")
 }
 
 object DsdPlaybackState {
@@ -103,6 +104,16 @@ class PlaybackService : MediaLibraryService() {
             if (intent.action == UsbManager.ACTION_USB_DEVICE_ATTACHED) {
                 maybeRequestUsbPermission()
             }
+            probeUsbDac()
+        }
+    }
+
+    private val usbProbeExecutor = Executors.newSingleThreadExecutor()
+
+    private fun probeUsbDac() {
+        usbProbeExecutor.execute {
+            val info = UsbDacController.probe(this@PlaybackService)
+            AudioFormatState.usbDacInfo = info?.summary ?: ""
         }
     }
 
@@ -320,14 +331,18 @@ class PlaybackService : MediaLibraryService() {
                 null,
             )
         }
+        val usbFilter = IntentFilter().apply {
+            addAction(UsbManager.ACTION_USB_DEVICE_ATTACHED)
+            addAction(ACTION_USB_PERMISSION)
+        }
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(
                 usbReceiver,
-                IntentFilter(UsbManager.ACTION_USB_DEVICE_ATTACHED),
+                usbFilter,
                 Context.RECEIVER_NOT_EXPORTED,
             )
         } else {
-            registerReceiver(usbReceiver, IntentFilter(UsbManager.ACTION_USB_DEVICE_ATTACHED))
+            registerReceiver(usbReceiver, usbFilter)
         }
         maybeRequestUsbPermission()
         updateOutputDevice()
@@ -363,6 +378,7 @@ class PlaybackService : MediaLibraryService() {
             device == null -> ""
             device.type == AudioDeviceInfo.TYPE_USB_DEVICE || device.type == AudioDeviceInfo.TYPE_USB_HEADSET -> {
                 val dacName = device.productName?.takeIf { it.isNotBlank() }
+                probeUsbDac()
                 if (dacName != null) {
                     "${getString(R.string.out_usb)} · $dacName"
                 } else {
@@ -568,6 +584,7 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         runCatching { unregisterReceiver(usbReceiver) }
+        runCatching { usbProbeExecutor.shutdownNow() }
         mediaSession?.run {
             player.release()
             release()
