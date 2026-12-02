@@ -22,8 +22,12 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.TrackSelectionParameters
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.exoplayer.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.extractor.DefaultExtractorsFactory
+import androidx.media3.extractor.Extractor
+import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
@@ -130,10 +134,15 @@ class PlaybackService : MediaLibraryService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
             .build()
 
+        val extractorsFactory = ExtractorsFactory {
+            arrayOf<Extractor>(DsdExtractor()) + DefaultExtractorsFactory().createExtractors()
+        }
+
         val player = ExoPlayer.Builder(this, renderersFactory)
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(this, extractorsFactory))
             .build()
 
         if (AudioPrefs.isBitPerfectEnabled(this) &&
@@ -206,7 +215,11 @@ class PlaybackService : MediaLibraryService() {
 
         player.addAnalyticsListener(object : AnalyticsListener {
             override fun onAudioInputFormatChanged(eventTime: AnalyticsListener.EventTime, format: Format) {
-                AudioFormatState.codec = format.sampleMimeType ?: ""
+                AudioFormatState.codec = if (format.codecs?.contains("DSD", ignoreCase = true) == true) {
+                    "DSD"
+                } else {
+                    format.sampleMimeType ?: ""
+                }
                 AudioFormatState.sampleRate = format.sampleRate
                 AudioFormatState.bitrate = format.bitrate
             }

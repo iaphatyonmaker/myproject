@@ -3,6 +3,8 @@ package com.iacreationart.vibe.data
 import android.content.ContentUris
 import android.content.Context
 import android.provider.MediaStore
+import java.io.File
+import java.io.FileInputStream
 
 object MediaRepository {
 
@@ -68,8 +70,171 @@ object MediaRepository {
                 )
             }
         }
+        val knownPaths = songs.mapTo(HashSet()) { it.path }
+        songs += scanDsdFiles(context, knownPaths)
+        return songs.sortedBy { it.title.lowercase() }
+    }
+
+    private fun scanDsdFiles(context: Context, knownPaths: Set<String>): List<Song> {
+        val found = mutableListOf<Pair<String, Long>>()
+        val projection = arrayOf(
+            MediaStore.Files.FileColumns.DATA,
+            MediaStore.Files.FileColumns.SIZE,
+        )
+        for (ext in arrayOf("dsf", "dff")) {
+            runCatching {
+                context.contentResolver.query(
+                    MediaStore.Files.getContentUri("external"),
+                    projection,
+                    "${MediaStore.Files.FileColumns.DATA} LIKE ?",
+                    arrayOf("%.$ext"),
+                    null,
+                )?.use { cursor ->
+                    val dataIdx = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.DATA)
+                    val sizeIdx = cursor.getColumnIndexOrThrow(MediaStore.Files.FileColumns.SIZE)
+                    while (cursor.moveToNext()) {
+                        val path = cursor.getString(dataIdx) ?: continue
+                        if (path.isEmpty() || !knownPaths.add(path)) continue
+                        found += path to cursor.getLong(sizeIdx)
+                    }
+                }
+            }
+        }
+        for (dir in context.getExternalFilesDir(null)?.let { listOf(it) } ?: emptyList()) {
+            findDsdRecursive(dir, found, knownPaths)
+        }
+        val songs = mutableListOf<Song>()
+        for ((path, size) in found) {
+            val file = File(path)
+            if (!file.canRead()) continue
+            val dsd = parseDsdHeader(file)
+            if (dsd == null || dsd.durationMs < MIN_DURATION_MS) continue
+            val name = file.nameWithoutExtension
+            songs += Song(
+                id = -(path.hashCode().toLong() and 0x7FFFFFFFL),
+                title = name,
+                artist = "",
+                album = "",
+                albumId = 0L,
+                artistId = 0L,
+                durationMs = dsd.durationMs,
+                track = 0,
+                year = 0,
+                folder = path.substringBeforeLast('/', ""),
+                path = path,
+                sizeBytes = if (size > 0) size else file.length(),
+                mimeType = "audio/dsd",
+                externalUri = "file://$path",
+            )
+        }
         return songs
     }
+
+    private fun findDsdRecursive(dir: File?, found: MutableList<Pair<String, Long>>, known: MutableSet<String>) {
+        val files = dir?.listFiles() ?: return
+        for (f in files) {
+            if (f.isDirectory) {
+                findDsdRecursive(f, found, known)
+            } else {
+                val lower = f.name.lowercase()
+                if ((lower.endsWith(".dsf") || lower.endsWith(".dff")) && known.add(f.absolutePath)) {
+                    found += f.absolutePath to f.length()
+                }
+            }
+        }
+    }
+
+    private fun computePcmRate(dsdRate: Int): Int {
+        var r = dsdRate / 8
+        while (r > 176400) r /= 2
+        return r
+    }
+
+    private fun parseDsdHeader(file: File): DsdInfo? {
+        return runCatching {
+            FileInputStream(file).use { fis ->
+                val head = ByteArray(4096)
+                var off = 0
+                while (off < head.size) {
+                    val n = fis.read(head, off, head.size - off)
+                    if (n < 0) break
+                    off += n
+                }
+                if (off < 92) return null
+                if (String(head, 0, 4, Charsets.US_ASCII) == "DSD " &&
+                    String(head, 28, 4, Charsets.US_ASCII) == "fmt "
+                ) {
+                    val rate = readLeInt(head, 56)
+                    val sampleCount = readLeLong(head, 64)
+                    if (rate % 176400 != 0 || sampleCount <= 0) return null
+                    val pcmRate = computePcmRate(rate)
+                    if (pcmRate <= 0) return null
+                    val frames = sampleCount / (rate / pcmRate)
+                    return DsdInfo(rate, frames * 1000L / pcmRate)
+                }
+                if (String(head, 0, 4, Charsets.US_ASCII) == "FRM8") {
+                    val rate = findDffValue(head, off, "FS  ")
+                    val channels = findDffValue(head, off, "CHAN")
+                    if (rate <= 0 || rate % 176400 != 0) return null
+                    if (channels !in 1..8) return null
+                    val dataSize = findDffDataSize(head, off)
+                    if (dataSize <= 0) return null
+                    val pcmRate = computePcmRate(rate)
+                    val frames = dataSize / channels * 8 / (rate / pcmRate)
+                    return DsdInfo(rate, frames * 1000L / pcmRate)
+                }
+                null
+            }
+        }.getOrNull()
+    }
+
+    private fun findDffValue(head: ByteArray, limit: Int, id: String): Int {
+        var i = 0
+        while (i + 20 <= limit) {
+            if (String(head, i, 4, Charsets.US_ASCII) == id) {
+                return readBeInt(head, i + 12)
+            }
+            i += 4
+        }
+        return -1
+    }
+
+    private fun findDffDataSize(head: ByteArray, limit: Int): Long {
+        var i = 16
+        while (i + 20 <= limit) {
+            if (String(head, i, 4, Charsets.US_ASCII) == "DSD ") {
+                return readBeLong(head, i + 4)
+            }
+            i += 4
+        }
+        return -1L
+    }
+
+    private fun readLeInt(b: ByteArray, off: Int): Int =
+        (b[off].toInt() and 0xFF) or
+            ((b[off + 1].toInt() and 0xFF) shl 8) or
+            ((b[off + 2].toInt() and 0xFF) shl 16) or
+            ((b[off + 3].toInt() and 0xFF) shl 24)
+
+    private fun readLeLong(b: ByteArray, off: Int): Long {
+        var v = 0L
+        for (i in 7 downTo 0) v = (v shl 8) or (b[off + i].toLong() and 0xFF)
+        return v
+    }
+
+    private fun readBeInt(b: ByteArray, off: Int): Int =
+        ((b[off].toInt() and 0xFF) shl 24) or
+            ((b[off + 1].toInt() and 0xFF) shl 16) or
+            ((b[off + 2].toInt() and 0xFF) shl 8) or
+            (b[off + 3].toInt() and 0xFF)
+
+    private fun readBeLong(b: ByteArray, off: Int): Long {
+        var v = 0L
+        for (i in 0 until 8) v = (v shl 8) or (b[off + i].toLong() and 0xFF)
+        return v
+    }
+
+    private data class DsdInfo(val dsdRate: Int, val durationMs: Long)
 
     fun loadGenres(context: Context, songs: List<Song>): List<Genre> {
         val byId = songs.associateBy { it.id }

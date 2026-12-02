@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.22.1)
 project("vibe_dsp" C)
 
-add_library(vibe_dsp SHARED parametric_eq.c)
+add_library(vibe_dsp SHARED parametric_eq.c dsd_decoder.c)
 
 target_compile_options(vibe_dsp PRIVATE -O2)
 
