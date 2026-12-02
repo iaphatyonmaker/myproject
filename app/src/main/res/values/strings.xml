@@ -101,4 +101,5 @@
     <string name="usbdac">DAC USB directo (permiso exclusivo)</string>
     <string name="float_output">Salida Float 32 bits</string>
     <string name="dsd_dop">DSD nativo (DoP, Android 12+)</string>
+    <string name="crossfeed">Crossfeed (auriculares)</string>
 </resources>

@@ -1049,6 +1049,21 @@ private fun EqualizerPanel(
                 onCheckedChange = { ParametricEqProcessor.shared.setEnabled(it) },
             )
         }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                text = stringResource(R.string.crossfeed),
+                style = MaterialTheme.typography.bodyMedium,
+                color = contentColor,
+                modifier = Modifier.weight(1f),
+            )
+            Switch(
+                checked = ParametricEqState.crossfeedEnabled,
+                onCheckedChange = { ParametricEqProcessor.shared.setCrossfeed(it) },
+            )
+        }
         var selectedBand by remember { mutableStateOf(0) }
         val presets = listOf(
             stringResource(R.string.preset_flat) to floatArrayOf(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f),

@@ -21,6 +21,7 @@ object ParametricEqState {
     val bandLabels = listOf("31", "62", "125", "250", "500", "1k", "2k", "4k", "8k", "16k")
     var enabled by mutableStateOf(false)
     var dither by mutableStateOf(false)
+    var crossfeedEnabled by mutableStateOf(false)
     var gains by mutableStateOf(FloatArray(BAND_COUNT))
     var freqs by mutableStateOf(floatArrayOf(31f, 62f, 125f, 250f, 500f, 1000f, 2000f, 4000f, 8000f, 16000f))
     var qs by mutableStateOf(FloatArray(BAND_COUNT) { 1.1f })
@@ -39,6 +40,7 @@ class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
         private const val PREFS = "vibe_eq"
         private const val KEY_ENABLED = "peq.enabled"
         private const val KEY_DITHER = "peq.dither"
+        private const val KEY_CROSSFEED = "peq.crossfeed"
         private const val KEY_GAINS = "peq.gains"
         private val DEFAULT_FREQS = floatArrayOf(
             31f, 62f, 125f, 250f, 500f, 1000f, 2000f, 4000f, 8000f, 16000f,
@@ -89,6 +91,13 @@ class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
 
     private external fun nativeReset(handle: Long)
 
+    private external fun nativeSetCrossfeed(
+        handle: Long,
+        enabled: Boolean,
+        level: Float,
+        sampleRate: Int,
+    )
+
     private external fun nativeProcess(
         handle: Long,
         input: ByteBuffer,
@@ -117,6 +126,7 @@ class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
         val p = prefs ?: return
         ParametricEqState.enabled = p.getBoolean(KEY_ENABLED, false)
         ParametricEqState.dither = p.getBoolean(KEY_DITHER, false)
+        ParametricEqState.crossfeedEnabled = p.getBoolean(KEY_CROSSFEED, false)
         val saved = p.getString(KEY_GAINS, null)
             ?.split(",")
             ?.mapNotNull { it.toFloatOrNull() }
@@ -147,6 +157,12 @@ class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
     fun setDither(value: Boolean) {
         ParametricEqState.dither = value
         prefs?.edit()?.putBoolean(KEY_DITHER, value)?.apply()
+    }
+
+    fun setCrossfeed(value: Boolean) {
+        ParametricEqState.crossfeedEnabled = value
+        prefs?.edit()?.putBoolean(KEY_CROSSFEED, value)?.apply()
+        recompute()
     }
 
     fun setBandGain(band: Int, db: Float) {
@@ -184,8 +200,13 @@ class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
         prefs?.edit()?.putString(KEY_GAINS, updated.joinToString(",") { "%.2f".format(it) })?.apply()
     }
 
+    val crossfeedActive: Boolean
+        get() = ParametricEqState.crossfeedEnabled && nativeAvailable
+
     private fun updateActive() {
-        active = !dspBroken && ParametricEqState.enabled && coeffs.any { it.gainDb != 0f }
+        active = !dspBroken &&
+            ((ParametricEqState.enabled && coeffs.any { it.gainDb != 0f }) ||
+                (ParametricEqState.crossfeedEnabled && nativeAvailable))
     }
 
     private fun recompute() {
@@ -212,6 +233,12 @@ class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
                         ParametricEqState.qs,
                         sampleRate,
                     )
+                    nativeSetCrossfeed(
+                        h,
+                        ParametricEqState.crossfeedEnabled,
+                        0.3f,
+                        sampleRate,
+                    )
                 }
             }
         }
@@ -225,9 +252,9 @@ class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
             inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT ||
             inputAudioFormat.encoding == C.ENCODING_PCM_24BIT ||
             inputAudioFormat.encoding == C.ENCODING_PCM_32BIT
-        val wanted = ParametricEqState.enabled &&
-            ParametricEqState.gains.any { it != 0f } &&
-            !dspBroken
+        val wanted = !dspBroken &&
+            ((ParametricEqState.enabled && ParametricEqState.gains.any { it != 0f }) ||
+                (ParametricEqState.crossfeedEnabled && nativeAvailable))
         if (!accepted || !wanted) {
             return AudioProcessor.AudioFormat.NOT_SET
         }

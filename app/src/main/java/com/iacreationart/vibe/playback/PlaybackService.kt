@@ -153,8 +153,10 @@ class PlaybackService : MediaLibraryService() {
                     val eqActive = ParametricEqState.enabled &&
                         ParametricEqState.gains.any { it != 0f }
                     val crossfadeActive = AudioPrefs.crossfadeSeconds(context) > 0
+                    val crossfeedActive = ParametricEqState.crossfeedEnabled
                     val bitPerfectWanted = AudioPrefs.isBitPerfectEnabled(context)
-                    val useOffload = bitPerfectWanted && !eqActive && !crossfadeActive
+                    val useOffload =
+                        bitPerfectWanted && !eqActive && !crossfadeActive && !crossfeedActive
                     val sink = DefaultAudioSink.Builder(context)
                         .setAudioProcessors(processors)
                         .setEnableFloatOutput(enableFloatOutput)
@@ -193,6 +195,7 @@ class PlaybackService : MediaLibraryService() {
 
         if (AudioPrefs.isBitPerfectEnabled(this) &&
             AudioPrefs.crossfadeSeconds(this) <= 0 &&
+            !ParametricEqState.crossfeedEnabled &&
             !(ParametricEqState.enabled && ParametricEqState.gains.any { it != 0f })
         ) {
             player.trackSelectionParameters = player.trackSelectionParameters

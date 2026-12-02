@@ -24,6 +24,12 @@ typedef struct {
     int stateFloats;
     int activeIndex;
     pthread_mutex_t lock;
+    int xfeedEnabled;
+    float xLevel;
+    float xDirect;
+    float xCoef;
+    float xLpL;
+    float xLpR;
 } EqEngine;
 
 static uint32_t ditherRng = 22222u;
@@ -117,6 +123,27 @@ Java_com_iacreationart_vibe_playback_ParametricEqProcessor_nativeSetCoefficients
 }
 
 JNIEXPORT void JNICALL
+Java_com_iacreationart_vibe_playback_ParametricEqProcessor_nativeSetCrossfeed(
+        JNIEnv* env, jobject thiz, jlong handle, jboolean enabled, jfloat level, jint sampleRate) {
+    (void)env;
+    (void)thiz;
+    EqEngine* e = (EqEngine*)(intptr_t)handle;
+    if (!e) return;
+    pthread_mutex_lock(&e->lock);
+    e->xfeedEnabled = (enabled == JNI_TRUE) ? 1 : 0;
+    const float lv = level < 0.0f ? 0.0f : (level > 0.5f ? 0.5f : level);
+    e->xLevel = lv;
+    e->xDirect = 1.0f - lv;
+    if (sampleRate > 0) {
+        const double cutoff = 700.0;
+        e->xCoef = (float)(1.0 - exp(-2.0 * M_PI * cutoff / (double)sampleRate));
+    }
+    e->xLpL = 0.0f;
+    e->xLpR = 0.0f;
+    pthread_mutex_unlock(&e->lock);
+}
+
+JNIEXPORT void JNICALL
 Java_com_iacreationart_vibe_playback_ParametricEqProcessor_nativeReset(
         JNIEnv* env, jobject thiz, jlong handle) {
     (void)env;
@@ -127,6 +154,8 @@ Java_com_iacreationart_vibe_playback_ParametricEqProcessor_nativeReset(
     if (e->state) {
         memset(e->state, 0, (size_t)e->stateFloats * sizeof(float));
     }
+    e->xLpL = 0.0f;
+    e->xLpR = 0.0f;
     pthread_mutex_unlock(&e->lock);
 }
 
@@ -183,8 +212,51 @@ Java_com_iacreationart_vibe_playback_ParametricEqProcessor_nativeProcess(
     float maxIn = 0.0f;
     float maxOut = 0.0f;
 
+    const int xf = e->xfeedEnabled && channels == 2;
+    if (xf) {
+        if (encoding == PCM_ENCODING_FLOAT) {
+            const float* src = (const float*)inAddr;
+            float* buf = (float*)outAddr;
+            const int n = byteCount / 4;
+            for (int i = 0; i + 1 < n; i += 2) {
+                const float xl = src[i];
+                const float xr = src[i + 1];
+                const float lol = e->xLpL + e->xCoef * (xl - e->xLpL);
+                const float lor = e->xLpR + e->xCoef * (xr - e->xLpR);
+                e->xLpL = lol;
+                e->xLpR = lor;
+                buf[i] = xl * e->xDirect + lor * e->xLevel;
+                buf[i + 1] = xr * e->xDirect + lol * e->xLevel;
+            }
+            if (n & 1) buf[n - 1] = src[n - 1];
+        } else {
+            const int16_t* src = (const int16_t*)inAddr;
+            int16_t* buf = (int16_t*)outAddr;
+            const int n = byteCount / 2;
+            for (int i = 0; i + 1 < n; i += 2) {
+                const float xl = (float)src[i] / 32768.0f;
+                const float xr = (float)src[i + 1] / 32768.0f;
+                const float lol = e->xLpL + e->xCoef * (xl - e->xLpL);
+                const float lor = e->xLpR + e->xCoef * (xr - e->xLpR);
+                e->xLpL = lol;
+                e->xLpR = lor;
+                float yl = xl * e->xDirect + lor * e->xLevel;
+                float yr = xr * e->xDirect + lol * e->xLevel;
+                if (yl > 1.0f) yl = 1.0f;
+                if (yl < -1.0f) yl = -1.0f;
+                if (yr > 1.0f) yr = 1.0f;
+                if (yr < -1.0f) yr = -1.0f;
+                buf[i] = (int16_t)lrintf(yl * 32767.0f);
+                buf[i + 1] = (int16_t)lrintf(yr * 32767.0f);
+            }
+            if (n & 1) buf[n - 1] = src[n - 1];
+        }
+    }
+
+    const uintptr_t eqInAddr = xf ? outAddr : inAddr;
+
     if (encoding == PCM_ENCODING_FLOAT) {
-        const float* in = (const float*)inAddr;
+        const float* in = (const float*)eqInAddr;
         float* out = (float*)outAddr;
         const int n = byteCount / 4;
         for (int i = 0; i < n; i++) {
@@ -201,7 +273,7 @@ Java_com_iacreationart_vibe_playback_ParametricEqProcessor_nativeProcess(
             if (ay > maxOut) maxOut = ay;
         }
     } else {
-        const int16_t* in = (const int16_t*)inAddr;
+        const int16_t* in = (const int16_t*)eqInAddr;
         int16_t* out = (int16_t*)outAddr;
         const int n = byteCount / 2;
         const int doDither = (dither == JNI_TRUE);
