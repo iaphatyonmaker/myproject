@@ -24,6 +24,10 @@ jobs:
         with:
           cache-read-only: false
 
+      - name: Unit tests
+        run: |
+          ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
+
       - name: Build debug APK
         run: |
           chmod +x gradlew
