@@ -49,9 +49,10 @@ object IrLoader {
                         sampleRate = b.int
                         b.short
                         b.short
+                        b.short
                         bitsPerSample = b.short.toInt() and 0xFFFF
                         if (audioFormat == 0xFFFE && len >= 40) {
-                            val sub = bytes[body + 24].toInt() and 0xFF or
+                            val sub = (bytes[body + 24].toInt() and 0xFF) or
                                 ((bytes[body + 25].toInt() and 0xFF) shl 8)
                             audioFormat = sub
                         }

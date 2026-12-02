@@ -114,8 +114,6 @@ class IrLoaderTest {
         out.write(le(22, 2))
         out.write(le(0, 2))
         out.write(le(0, 4))
-        out.write(le(0x0010000 or (1 shl 16), 4))
-        out.write(le(0x0000, 2))
         out.write(byteArrayOf(3, 0, 0, 0, 0, 0, 0x10.toByte(), 0, 0x80.toByte(), 0, 0, 0xAA.toByte(), 0, 0x38.toByte(), 0x9B.toByte(), 0x71.toByte()))
         out.write("data".toByteArray())
         out.write(le(dataBytes, 4))
