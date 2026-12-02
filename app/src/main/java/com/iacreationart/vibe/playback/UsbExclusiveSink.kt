@@ -3,6 +3,7 @@ package com.iacreationart.vibe.playback
 import android.content.Context
 import androidx.media3.common.C
 import androidx.media3.common.Format
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.exoplayer.audio.AudioSink
 import com.iacreationart.vibe.AudioPrefs
@@ -96,6 +97,7 @@ object UsbExclusiveSink {
         private val lock = Any()
         private var session: SinkSession? = null
         private var playbackParameters: PlaybackParameters = PlaybackParameters.DEFAULT
+        private var lastFormat: Format? = null
 
         override fun invoke(proxy: Any?, method: Method, args: Array<Any?>?): Any? {
             return when (method.name) {
@@ -174,8 +176,11 @@ object UsbExclusiveSink {
 
         private fun onConfigure(method: Method, args: Array<Any?>?): Any? {
             val format = args?.firstOrNull() as? Format
-            if (format != null && tryOpen(format) != null) {
-                return if (method.returnType == Void.TYPE) null else forward(method, args)
+            if (format != null) {
+                lastFormat = format
+                if (tryOpen(format) != null) {
+                    return if (method.returnType == Void.TYPE) null else forward(method, args)
+                }
             }
             return forward(method, args)
         }
@@ -203,7 +208,12 @@ object UsbExclusiveSink {
                 session?.let { UsbDirectSession.closeStream(it.opened) }
                 session = null
             }
-            throw AudioSink.WriteException(true)
+            cachedProbe = null
+            throw AudioSink.WriteException(
+                PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED,
+                lastFormat ?: Format.Builder().build(),
+                true,
+            )
         }
 
         private fun onDiscontinuity(method: Method, args: Array<Any?>?): Any? {
