@@ -316,11 +316,11 @@ private fun SettingsMenu(
         )
         DropdownMenuItem(
             text = { Text(stringResource(R.string.replaygain)) },
-            onClick = { player.setReplayGainEnabled(!player.replayGainEnabled) },
+            onClick = { player.enableReplayGain(!player.replayGainEnabled) },
             trailingIcon = {
                 Switch(
                     checked = player.replayGainEnabled,
-                    onCheckedChange = { player.setReplayGainEnabled(it) },
+                    onCheckedChange = { player.enableReplayGain(it) },
                 )
             },
         )

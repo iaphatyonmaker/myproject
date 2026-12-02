@@ -151,7 +151,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         loadReplayGain(currentSong)
     }
 
-    fun setReplayGainEnabled(enabled: Boolean) {
+    fun enableReplayGain(enabled: Boolean) {
         replayGainEnabled = enabled
         AudioPrefs.setReplayGainEnabled(getApplication(), enabled)
         if (!enabled) {
