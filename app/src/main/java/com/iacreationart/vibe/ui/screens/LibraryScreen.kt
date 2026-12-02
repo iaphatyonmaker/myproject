@@ -516,11 +516,11 @@ private fun SettingsMenu(
         )
         DropdownMenuItem(
             text = { Text(stringResource(R.string.gapless)) },
-            onClick = { player.setGaplessEnabled(!player.gaplessEnabled) },
+            onClick = { player.enableGapless(!player.gaplessEnabled) },
             trailingIcon = {
                 Switch(
                     checked = player.gaplessEnabled,
-                    onCheckedChange = { player.setGaplessEnabled(it) },
+                    onCheckedChange = { player.enableGapless(it) },
                 )
             },
         )

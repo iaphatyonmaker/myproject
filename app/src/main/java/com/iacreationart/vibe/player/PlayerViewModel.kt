@@ -228,7 +228,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         loadReplayGain(currentSong)
     }
 
-    fun setGaplessEnabled(enabled: Boolean) {
+    fun enableGapless(enabled: Boolean) {
         gaplessEnabled = enabled
         AudioPrefs.setGaplessEnabled(getApplication(), enabled)
     }
