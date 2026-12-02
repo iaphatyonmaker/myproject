@@ -1,5 +1,6 @@
 package com.iacreationart.vibe.data
 
+import android.content.ContentUris
 import android.content.Context
 import android.provider.MediaStore
 
@@ -68,5 +69,43 @@ object MediaRepository {
             }
         }
         return songs
+    }
+
+    fun loadGenres(context: Context, songs: List<Song>): List<Genre> {
+        val byId = songs.associateBy { it.id }
+        val genres = mutableListOf<Genre>()
+        context.contentResolver.query(
+            MediaStore.Audio.Genres.EXTERNAL_CONTENT_URI,
+            arrayOf(MediaStore.Audio.Genres._ID, MediaStore.Audio.Genres.NAME),
+            null,
+            null,
+            "${MediaStore.Audio.Genres.NAME} COLLATE NOCASE ASC",
+        )?.use { cursor ->
+            val idIdx = cursor.getColumnIndexOrThrow(MediaStore.Audio.Genres._ID)
+            val nameIdx = cursor.getColumnIndexOrThrow(MediaStore.Audio.Genres.NAME)
+            while (cursor.moveToNext()) {
+                val genreId = cursor.getLong(idIdx)
+                val name = cursor.getString(nameIdx)?.trim() ?: ""
+                if (genreId <= 0 || name.isEmpty()) continue
+                val memberIds = mutableListOf<Long>()
+                val membersUri = MediaStore.Audio.Genres.Members.getContentUri("external", genreId)
+                context.contentResolver.query(
+                    membersUri,
+                    arrayOf(MediaStore.Audio.Media._ID),
+                    null,
+                    null,
+                    null,
+                )?.use { members ->
+                    while (members.moveToNext()) {
+                        memberIds += members.getLong(0)
+                    }
+                }
+                val genreSongs = memberIds.mapNotNull { byId[it] }
+                if (genreSongs.isNotEmpty()) {
+                    genres += Genre(name, genreSongs.sortedBy { it.title.lowercase() })
+                }
+            }
+        }
+        return genres
     }
 }

@@ -83,4 +83,6 @@
     <string name="recently_played">Recently played</string>
     <string name="volume_up">Volume up</string>
     <string name="volume_down">Volume down</string>
+    <string name="tab_genres">Genres</string>
+    <string name="gapless">Gapless (no gaps)</string>
 </resources>

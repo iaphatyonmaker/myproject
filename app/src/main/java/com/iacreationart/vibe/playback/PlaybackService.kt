@@ -22,6 +22,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor
 import androidx.media3.common.MediaMetadata
 import androidx.media3.session.CommandButton
 import androidx.media3.session.LibraryResult
@@ -32,6 +33,7 @@ import androidx.media3.session.SessionResult
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
+import com.iacreationart.vibe.AudioPrefs
 import com.iacreationart.vibe.R
 import com.iacreationart.vibe.data.MediaRepository
 import com.iacreationart.vibe.data.Song
@@ -82,14 +84,20 @@ class PlaybackService : MediaLibraryService() {
         parametricEqProcessor.init(this)
 
         val renderersFactory = object : DefaultRenderersFactory(this) {
+            @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
             override fun buildAudioSink(
                 context: Context,
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean,
             ): AudioSink {
                 return try {
+                    val processors = if (AudioPrefs.isGaplessEnabled(context)) {
+                        arrayOf(parametricEqProcessor)
+                    } else {
+                        arrayOf(parametricEqProcessor, SilenceSkippingAudioProcessor())
+                    }
                     DefaultAudioSink.Builder(context)
-                        .setAudioProcessors(arrayOf(parametricEqProcessor))
+                        .setAudioProcessors(processors)
                         .setEnableFloatOutput(enableFloatOutput)
                         .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                         .build()

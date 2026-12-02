@@ -83,4 +83,6 @@
     <string name="recently_played">Reproduciendo recientemente</string>
     <string name="volume_up">Subir volumen</string>
     <string name="volume_down">Bajar volumen</string>
+    <string name="tab_genres">Géneros</string>
+    <string name="gapless">Gapless (sin huecos)</string>
 </resources>

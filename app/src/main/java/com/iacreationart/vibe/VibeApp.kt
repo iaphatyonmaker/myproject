@@ -80,6 +80,7 @@ object AudioPrefs {
     private const val KEY_CROSSFADE = "crossfade_seconds"
     private const val KEY_QUEUE = "persisted_queue"
     private const val KEY_RECENT = "recent_song_ids"
+    private const val KEY_GAPLESS = "gapless_enabled"
     private val json = Json { ignoreUnknownKeys = true }
 
     fun crossfadeSeconds(context: Context): Int =
@@ -144,6 +145,17 @@ object AudioPrefs {
             ?.filter { it > 0L }
             .orEmpty()
     }.getOrDefault(emptyList())
+
+    fun isGaplessEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_GAPLESS, true)
+
+    fun setGaplessEnabled(context: Context, value: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_GAPLESS, value)
+            .apply()
+    }
 }
 
 class VibeApp : Application() {

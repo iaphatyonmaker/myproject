@@ -10,6 +10,7 @@ import com.iacreationart.vibe.AudioPrefs
 import com.iacreationart.vibe.data.Album
 import com.iacreationart.vibe.data.Artist
 import com.iacreationart.vibe.data.Folder
+import com.iacreationart.vibe.data.Genre
 import com.iacreationart.vibe.data.MediaRepository
 import com.iacreationart.vibe.data.M3uWriter
 import com.iacreationart.vibe.data.Playlist
@@ -31,6 +32,8 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     private val playlistStore = PlaylistStore(app)
 
     var songs by mutableStateOf<List<Song>>(emptyList())
+        private set
+    var genres by mutableStateOf<List<Genre>>(emptyList())
         private set
     var playlists by mutableStateOf<List<Playlist>>(emptyList())
         private set
@@ -55,8 +58,10 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         loading = true
         viewModelScope.launch(Dispatchers.IO) {
             val loaded = MediaRepository.loadSongs(getApplication())
+            val loadedGenres = MediaRepository.loadGenres(getApplication(), loaded)
             withContext(Dispatchers.Main) {
                 songs = loaded
+                genres = loadedGenres
                 loading = false
             }
         }

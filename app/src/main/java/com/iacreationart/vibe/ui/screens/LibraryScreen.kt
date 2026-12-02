@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.MusicNote
@@ -103,6 +104,7 @@ fun LibraryScreen(
         Icons.Rounded.Album to stringResource(R.string.tab_albums),
         Icons.Rounded.Person to stringResource(R.string.tab_artists),
         Icons.Rounded.Folder to stringResource(R.string.tab_folders),
+        Icons.Rounded.Category to stringResource(R.string.tab_genres),
         Icons.Rounded.QueueMusic to stringResource(R.string.tab_playlists),
     )
 
@@ -138,7 +140,7 @@ fun LibraryScreen(
             )
         },
         floatingActionButton = {
-            if (tab == 4 && !searchActive) {
+            if (tab == 5 && !searchActive) {
                 FloatingActionButton(onClick = { showCreateDialog = true }) {
                     Icon(Icons.Rounded.Add, contentDescription = stringResource(R.string.new_playlist))
                 }
@@ -187,7 +189,8 @@ fun LibraryScreen(
                     1 -> AlbumsTab(library, onOpenList = onOpenList)
                     2 -> ArtistsTab(library, onOpenList = onOpenList)
                     3 -> FoldersTab(library, onOpenList = onOpenList)
-                    4 -> PlaylistsTab(library, onOpenList = onOpenList)
+                    4 -> GenresTab(library, onOpenList = onOpenList)
+                    5 -> PlaylistsTab(library, onOpenList = onOpenList)
                 }
             }
         }
@@ -412,6 +415,16 @@ private fun SettingsMenu(
             },
         )
         DropdownMenuItem(
+            text = { Text(stringResource(R.string.gapless)) },
+            onClick = { player.setGaplessEnabled(!player.gaplessEnabled) },
+            trailingIcon = {
+                Switch(
+                    checked = player.gaplessEnabled,
+                    onCheckedChange = { player.setGaplessEnabled(it) },
+                )
+            },
+        )
+        DropdownMenuItem(
             text = { Text(stringResource(R.string.backup_settings)) },
             onClick = {
                 backupLauncher.launch("vibe-music-backup.json")
@@ -615,6 +628,34 @@ private fun FoldersTab(
                 },
                 modifier = Modifier.clickable {
                     library.pendingList = PendingList(title = folder.name, songs = folder.songs)
+                    onOpenList()
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun GenresTab(
+    library: LibraryViewModel,
+    onOpenList: () -> Unit,
+) {
+    if (library.genres.isEmpty()) {
+        EmptyState(stringResource(R.string.empty_library), Modifier.fillMaxSize())
+        return
+    }
+    LazyColumn(Modifier.fillMaxSize()) {
+        items(library.genres, key = { it.name }) { genre ->
+            ListItem(
+                headlineContent = { Text(genre.name) },
+                supportingContent = {
+                    Text(stringResource(R.string.songs_count, genre.songs.size))
+                },
+                leadingContent = {
+                    Icon(Icons.Rounded.Category, contentDescription = null)
+                },
+                modifier = Modifier.clickable {
+                    library.pendingList = PendingList(title = genre.name, songs = genre.songs)
                     onOpenList()
                 },
             )

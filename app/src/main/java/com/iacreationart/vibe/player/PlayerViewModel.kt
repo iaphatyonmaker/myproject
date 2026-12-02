@@ -81,6 +81,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private val replayGainCache = HashMap<Long, Float?>()
     var replayGainEnabled by mutableStateOf(false)
         private set
+    var gaplessEnabled by mutableStateOf(true)
+        private set
     private var currentGainDb: Float? = null
     private var fadeJob: Job? = null
     private var queueRestored = false
@@ -135,6 +137,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             controller = c
             c.addListener(playerListener)
             replayGainEnabled = AudioPrefs.isReplayGainEnabled(app)
+            gaplessEnabled = AudioPrefs.isGaplessEnabled(app)
             crossfadeSeconds = AudioPrefs.crossfadeSeconds(app)
             syncFromController()
             applyTargetVolume()
@@ -160,6 +163,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun reloadAudioSettings() {
         val app = getApplication<Application>()
         replayGainEnabled = AudioPrefs.isReplayGainEnabled(app)
+        gaplessEnabled = AudioPrefs.isGaplessEnabled(app)
         crossfadeSeconds = AudioPrefs.crossfadeSeconds(app)
         currentGainDb = null
         fadeJob?.cancel()
@@ -222,6 +226,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         }
         fadeJob?.cancel()
         loadReplayGain(currentSong)
+    }
+
+    fun setGaplessEnabled(enabled: Boolean) {
+        gaplessEnabled = enabled
+        AudioPrefs.setGaplessEnabled(getApplication(), enabled)
     }
 
     private fun targetVolume(): Float {
@@ -312,7 +321,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         viewModelScope.launch(Dispatchers.IO) {
-            val loaded = runCatching { LyricsRepository.load(song) }.getOrNull()
+            val loaded = runCatching {
+                LyricsRepository.loadExtended(getApplication(), song)
+            }.getOrNull()
             withContext(Dispatchers.Main) {
                 lyricsCache[song.id] = loaded
                 if (currentSong?.id == song.id) lyrics = loaded
