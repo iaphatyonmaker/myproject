@@ -97,6 +97,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var bitPerfectEnabled by mutableStateOf(false)
         private set
+    var safeAudioEnabled by mutableStateOf(false)
+        private set
     var usbDacEnabled by mutableStateOf(false)
         private set
     var floatOutputEnabled by mutableStateOf(false)
@@ -159,6 +161,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             replayGainEnabled = AudioPrefs.isReplayGainEnabled(app)
             gaplessEnabled = AudioPrefs.isGaplessEnabled(app)
             bitPerfectEnabled = AudioPrefs.isBitPerfectEnabled(app)
+            safeAudioEnabled = AudioPrefs.isSafeAudioMode(app)
             usbDacEnabled = AudioPrefs.isUsbDacEnabled(app)
             floatOutputEnabled = AudioPrefs.isFloatOutputEnabled(app)
             dsdDopEnabled = AudioPrefs.isDsdDopEnabled(app)
@@ -189,6 +192,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         replayGainEnabled = AudioPrefs.isReplayGainEnabled(app)
         gaplessEnabled = AudioPrefs.isGaplessEnabled(app)
         bitPerfectEnabled = AudioPrefs.isBitPerfectEnabled(app)
+        safeAudioEnabled = AudioPrefs.isSafeAudioMode(app)
         usbDacEnabled = AudioPrefs.isUsbDacEnabled(app)
         floatOutputEnabled = AudioPrefs.isFloatOutputEnabled(app)
         dsdDopEnabled = AudioPrefs.isDsdDopEnabled(app)
@@ -267,6 +271,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         bitPerfectEnabled = enabled
         AudioPrefs.setBitPerfectEnabled(getApplication(), enabled)
         applyTargetVolume()
+    }
+
+    fun enableSafeAudio(enabled: Boolean) {
+        safeAudioEnabled = enabled
+        AudioPrefs.setSafeAudioMode(getApplication(), enabled)
     }
 
     fun enableUsbDac(enabled: Boolean) {

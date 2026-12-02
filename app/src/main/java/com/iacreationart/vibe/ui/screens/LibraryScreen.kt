@@ -565,6 +565,16 @@ private fun SettingsMenu(
             },
         )
         DropdownMenuItem(
+            text = { Text(stringResource(R.string.safe_audio)) },
+            onClick = { player.enableSafeAudio(!player.safeAudioEnabled) },
+            trailingIcon = {
+                Switch(
+                    checked = player.safeAudioEnabled,
+                    onCheckedChange = { player.enableSafeAudio(it) },
+                )
+            },
+        )
+        DropdownMenuItem(
             text = { Text(stringResource(R.string.usb_direct_test)) },
             onClick = {
                 onDismiss()

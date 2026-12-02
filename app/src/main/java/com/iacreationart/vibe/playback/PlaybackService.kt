@@ -35,6 +35,7 @@ import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.Extractor
 import androidx.media3.extractor.ExtractorsFactory
 import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.audio.AudioProcessor
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor
@@ -167,7 +168,10 @@ class PlaybackService : MediaLibraryService() {
                 enableAudioTrackPlaybackParams: Boolean,
             ): AudioSink {
                 return try {
-                    val processors = if (AudioPrefs.isGaplessEnabled(context)) {
+                    val safeAudio = AudioPrefs.isSafeAudioMode(context)
+                    val processors: Array<AudioProcessor> = if (safeAudio) {
+                        arrayOf()
+                    } else if (AudioPrefs.isGaplessEnabled(context)) {
                         arrayOf(parametricEqProcessor, convolverProcessor)
                     } else {
                         arrayOf(parametricEqProcessor, convolverProcessor, SilenceSkippingAudioProcessor())
@@ -178,7 +182,7 @@ class PlaybackService : MediaLibraryService() {
                     val crossfeedActive = ParametricEqState.crossfeedEnabled
                     val bitPerfectWanted = AudioPrefs.isBitPerfectEnabled(context)
                     val purePathWanted =
-                        bitPerfectWanted && !eqActive && !crossfadeActive && !crossfeedActive &&
+                        bitPerfectWanted && !safeAudio && !eqActive && !crossfadeActive && !crossfeedActive &&
                         !ConvolverState.enabled
                     val exclusiveCapable = purePathWanted && UsbDirectSession.available
                     val dacConnected = exclusiveCapable && UsbDacController.probe(context) != null
@@ -202,7 +206,7 @@ class PlaybackService : MediaLibraryService() {
             }
         }
 
-        if (AudioPrefs.isFloatOutputEnabled(this)) {
+        if (AudioPrefs.isFloatOutputEnabled(this) && !AudioPrefs.isSafeAudioMode(this)) {
             runCatching { renderersFactory.setEnableAudioFloatOutput(true) }
         }
 
@@ -223,6 +227,7 @@ class PlaybackService : MediaLibraryService() {
             .build()
 
         if (AudioPrefs.isBitPerfectEnabled(this) &&
+            !AudioPrefs.isSafeAudioMode(this) &&
             AudioPrefs.crossfadeSeconds(this) <= 0 &&
             !ParametricEqState.crossfeedEnabled &&
             !(ParametricEqState.enabled && ParametricEqState.gains.any { it != 0f })
@@ -246,7 +251,9 @@ class PlaybackService : MediaLibraryService() {
                     PlayerUiState.error = ""
                     recoveryAttempts = 0
                 }
-                equalizerManager.attach(player.audioSessionId)
+                if (!AudioPrefs.isSafeAudioMode(this@PlaybackService)) {
+                    equalizerManager.attach(player.audioSessionId)
+                }
                 attachVisualizer(player.audioSessionId)
             }
 
@@ -363,7 +370,9 @@ class PlaybackService : MediaLibraryService() {
         maybeRequestUsbPermission()
         updateOutputDevice()
 
-        equalizerManager.attach(player.audioSessionId)
+        if (!AudioPrefs.isSafeAudioMode(this)) {
+            equalizerManager.attach(player.audioSessionId)
+        }
         attachVisualizer(player.audioSessionId)
 
         mediaSession = MediaLibraryService.MediaLibrarySession.Builder(this, player, libraryCallback)

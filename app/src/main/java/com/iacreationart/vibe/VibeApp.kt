@@ -169,6 +169,19 @@ object AudioPrefs {
             .apply()
     }
 
+    private const val KEY_SAFEAUDIO = "safe_audio_enabled"
+
+    fun isSafeAudioMode(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_SAFEAUDIO, false)
+
+    fun setSafeAudioMode(context: Context, value: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_SAFEAUDIO, value)
+            .apply()
+    }
+
     private const val KEY_USBDAC = "usbdac_enabled"
 
     fun isUsbDacEnabled(context: Context): Boolean =
