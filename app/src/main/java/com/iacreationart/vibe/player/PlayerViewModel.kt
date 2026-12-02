@@ -79,7 +79,6 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
 
     private val lyricsCache = HashMap<Long, Lyrics?>()
     private val replayGainCache = HashMap<Long, Float?>()
-
     var replayGainEnabled by mutableStateOf(false)
         private set
     private var currentGainDb: Float? = null
@@ -179,6 +178,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             val db = runCatching { ReplayGainReader.trackGainDb(song) }.getOrNull()
             withContext(Dispatchers.Main) {
+                if (replayGainCache.size > 500) replayGainCache.clear()
                 replayGainCache[song.id] = db
                 if (currentSong?.id == song.id) {
                     currentGainDb = db
