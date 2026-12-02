@@ -35,6 +35,7 @@ typedef struct {
     int fifoUsed;
     volatile int inflight;
     volatile int paused;
+    unsigned char silenceValue;
     struct usbdevfs_urb *urbs[MAX_URBS];
 } UsbIso;
 
@@ -65,7 +66,7 @@ static void refill_urb(UsbIso *u, struct usbdevfs_urb *urb) {
     }
     pthread_mutex_unlock(&u->lock);
     if (take < u->urbBytes) {
-        memset(dst + take, 0, (size_t) (u->urbBytes - take));
+        memset(dst + take, u->silenceValue, (size_t) (u->urbBytes - take));
     }
 }
 
@@ -126,7 +127,7 @@ JNIEXPORT jlong JNICALL
 Java_com_iacreationart_vibe_playback_UsbDirectSession_nativeUsbOpen(
         JNIEnv *env, jclass clazz,
         jint fd, jint endpoint, jint packetSize,
-        jint packetsPerUrb, jint numUrbs) {
+        jint packetsPerUrb, jint numUrbs, jint silenceValue) {
     (void) env;
     (void) clazz;
     if (fd < 0 || packetSize <= 0 || packetSize > 1024 ||
@@ -137,6 +138,7 @@ Java_com_iacreationart_vibe_playback_UsbDirectSession_nativeUsbOpen(
     UsbIso *u = calloc(1, sizeof(UsbIso));
     if (!u) return 0;
     u->fd = fd;
+    u->silenceValue = (unsigned char) (silenceValue & 0xFF);
     u->endpoint = endpoint;
     u->packetSize = packetSize;
     u->packetsPerUrb = packetsPerUrb;

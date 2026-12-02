@@ -39,6 +39,55 @@ object UsbExclusivePolicy {
         return Pair(packetsPerMs, packetSize)
     }
 
+    fun selectDsdAlt(alts: List<UsbStreamAltInfo>, channels: Int): UsbStreamAltInfo? {
+        if (channels <= 0) return null
+        val eligible = alts.filter { it.dsdRaw && it.endpointAddress != 0 }
+        val channelMatch = eligible.filter {
+            it.channels == channels || (it.channels <= 0 && channels == 2)
+        }
+        return channelMatch.minByOrNull { abs(it.subslotBytes - 2) * 10 + it.subslotBytes }
+    }
+
+    fun dsdClockRate(dopSampleRate: Int, subslot: Int): Int {
+        if (dopSampleRate <= 0 || subslot <= 0) return 0
+        val rate = dopSampleRate * 2 / subslot
+        return if (rate > 0) rate else 0
+    }
+
+    fun revBits(b: Byte): Byte {
+        val v = b.toInt() and 0xFF
+        val r = ((v and 0xF0) ushr 4) or ((v and 0x0F) shl 4)
+        val r2 = ((r and 0xCC) ushr 2) or ((r and 0x33) shl 2)
+        val r3 = ((r2 and 0xAA) ushr 1) or ((r2 and 0x55) shl 1)
+        return r3.toByte()
+    }
+
+    fun packDsdFromDop(
+        input: ByteBuffer,
+        out: ByteBuffer,
+        dsdFrames: Int,
+        channels: Int,
+        subslot: Int,
+    ) {
+        require(subslot == 2 || subslot == 4) { "subslot DSD no soportado: $subslot" }
+        var remaining = dsdFrames * channels
+        while (remaining > 0) {
+            remaining--
+            if (subslot == 2) {
+                input.get()
+                out.put(revBits(input.get()))
+                out.put(revBits(input.get()))
+            } else {
+                input.get()
+                out.put(revBits(input.get()))
+                out.put(revBits(input.get()))
+                input.get()
+                out.put(revBits(input.get()))
+                out.put(revBits(input.get()))
+            }
+        }
+    }
+
     fun packPcm(
         input: ByteBuffer,
         out: ByteBuffer,

@@ -35,6 +35,7 @@ object UsbDirectSession {
         packetSize: Int,
         packetsPerUrb: Int,
         numUrbs: Int,
+        silenceValue: Int,
     ): Long
 
     internal external fun nativeUsbWrite(handle: Long, buffer: ByteBuffer, len: Int): Int
@@ -101,6 +102,7 @@ object UsbDirectSession {
         probe: UsbProbe,
         alt: UsbStreamAltInfo,
         rate: Int,
+        silenceValue: Int,
         showToast: Boolean,
     ): OpenedStream? {
         synchronized(streamLock) {
@@ -152,6 +154,7 @@ object UsbDirectSession {
                     packetSize,
                     PACKETS_PER_URB * packetsPerMs / 8,
                     NUM_URBS,
+                    silenceValue,
                 )
                 if (handle == 0L) {
                     if (showToast) toast(context, context.getString(com.iacreationart.vibe.R.string.usb_direct_error, "URBs"))
@@ -212,7 +215,7 @@ object UsbDirectSession {
             return
         }
         val rate = chooseRate(probe.info, alt)
-        val opened = openStream(context, probe, alt, rate, showToast = true) ?: return
+        val opened = openStream(context, probe, alt, rate, silenceValue = 0, showToast = true) ?: return
         try {
             streamTestTone(opened)
             toast(

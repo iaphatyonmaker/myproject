@@ -40,8 +40,16 @@ object UsbExclusiveSink {
         return probe
     }
 
-    private class SinkSession(val opened: UsbDirectSession.OpenedStream, val inBytesPerSample: Int) {
-        val frameInBytes: Int = opened.channels * inBytesPerSample
+    private class SinkSession(
+        val opened: UsbDirectSession.OpenedStream,
+        val inBytesPerSample: Int,
+        val isDsd: Boolean,
+    ) {
+        val frameInBytes: Int = opened.channels * if (isDsd) {
+            if (opened.subslotBytes == 2) 3 else 6
+        } else {
+            inBytesPerSample
+        }
         val chunkFrames: Int = maxOf(1, (256 * 1024) / opened.frameOutBytes)
         val pack: ByteBuffer =
             ByteBuffer.allocateDirect(chunkFrames * opened.frameOutBytes)
@@ -60,14 +68,24 @@ object UsbExclusiveSink {
             while (done < totalFrames) {
                 val n = minOf(chunkFrames, totalFrames - done)
                 pack.clear()
-                UsbExclusivePolicy.packPcm(
-                    input,
-                    pack,
-                    n,
-                    opened.channels,
-                    inBytesPerSample,
-                    opened.subslotBytes,
-                )
+                if (isDsd) {
+                    UsbExclusivePolicy.packDsdFromDop(
+                        input,
+                        pack,
+                        n,
+                        opened.channels,
+                        opened.subslotBytes,
+                    )
+                } else {
+                    UsbExclusivePolicy.packPcm(
+                        input,
+                        pack,
+                        n,
+                        opened.channels,
+                        inBytesPerSample,
+                        opened.subslotBytes,
+                    )
+                }
                 val bytes = n * opened.frameOutBytes
                 pack.flip()
                 val rc = UsbDirectSession.nativeUsbWrite(opened.handle, pack, bytes)
@@ -144,11 +162,40 @@ object UsbExclusiveSink {
             val channels = format.channelCount
             if (rate <= 0 || channels <= 0) return null
 
+            val isDoP = format.codecs?.contains("DSD", ignoreCase = true) == true
+
+            val probe = probeCached(app) ?: return null
+
+            var streamRate = rate
+            var silenceValue = 0
+            var dsdMode = false
+            var alt = if (isDoP) {
+                UsbExclusivePolicy.selectDsdAlt(probe.info.streamAlts, channels)?.let { dsdAlt ->
+                    val clock = UsbExclusivePolicy.dsdClockRate(rate, dsdAlt.subslotBytes)
+                    if (clock > 0 && UsbExclusivePolicy.rateSupported(probe.info.sampleRates, clock)) {
+                        streamRate = clock
+                        silenceValue = 0x69
+                        dsdMode = true
+                        dsdAlt
+                    } else {
+                        null
+                    }
+                }
+            } else {
+                null
+            }
+            if (alt == null) {
+                alt = UsbExclusivePolicy.selectAlt(probe.info.streamAlts, channels, inBytes)
+                    ?: return null
+            }
+            if (!UsbExclusivePolicy.rateSupported(probe.info.sampleRates, streamRate)) return null
+
             synchronized(lock) {
                 session?.let { current ->
-                    if (current.opened.rate == rate &&
+                    if (current.opened.rate == streamRate &&
                         current.opened.channels == channels &&
-                        current.inBytesPerSample == inBytes
+                        current.inBytesPerSample == inBytes &&
+                        current.isDsd == dsdMode
                     ) {
                         return current
                     }
@@ -157,19 +204,15 @@ object UsbExclusiveSink {
                 }
             }
 
-            val probe = probeCached(app) ?: return null
-            val alt = UsbExclusivePolicy.selectAlt(probe.info.streamAlts, channels, inBytes)
+            val opened = UsbDirectSession.openStream(app, probe, alt, streamRate, silenceValue, showToast = false)
                 ?: return null
-            if (!UsbExclusivePolicy.rateSupported(probe.info.sampleRates, rate)) return null
-            val opened = UsbDirectSession.openStream(app, probe, alt, rate, showToast = false)
-                ?: return null
-            val created = SinkSession(opened, inBytes)
+            val created = SinkSession(opened, inBytes, dsdMode)
             synchronized(lock) {
                 session?.let { stale -> UsbDirectSession.closeStream(stale.opened) }
                 session = created
             }
             AudioFormatState.offloadActive = false
-            AudioFormatState.outputRate = rate
+            AudioFormatState.outputRate = streamRate
             AudioFormatState.outputEncoding = format.pcmEncoding
             return created
         }

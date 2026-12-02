@@ -181,6 +181,87 @@ class UsbExclusivePolicyTest {
         )
     }
 
+    @Test
+    fun dsdClockRate() {
+        assertEquals(176400, UsbExclusivePolicy.dsdClockRate(176400, 2))
+        assertEquals(88200, UsbExclusivePolicy.dsdClockRate(176400, 4))
+        assertEquals(176400, UsbExclusivePolicy.dsdClockRate(352800, 4))
+        assertEquals(0, UsbExclusivePolicy.dsdClockRate(0, 2))
+        assertEquals(0, UsbExclusivePolicy.dsdClockRate(176400, 0))
+    }
+
+    @Test
+    fun revBits() {
+        assertEquals(0x80.toByte(), UsbExclusivePolicy.revBits(0x01.toByte()))
+        assertEquals(0x01.toByte(), UsbExclusivePolicy.revBits(0x80.toByte()))
+        assertEquals(0xF0.toByte(), UsbExclusivePolicy.revBits(0x0F.toByte()))
+        assertEquals(0x00.toByte(), UsbExclusivePolicy.revBits(0x00.toByte()))
+        assertEquals(0xFF.toByte(), UsbExclusivePolicy.revBits(0xFF.toByte()))
+    }
+
+    @Test
+    fun packDsdFromDopSubslot2() {
+        val input = bytes(0x05, 0x01, 0x80)
+        val out = ByteBuffer.allocate(2)
+        UsbExclusivePolicy.packDsdFromDop(wrap(input), out, dsdFrames = 1, channels = 1, subslot = 2)
+        assertEquals(
+            bytes(0x80, 0x01).toList(),
+            outArray(out, 2).toList(),
+        )
+    }
+
+    @Test
+    fun packDsdFromDopSubslot4PairsTwoSamples() {
+        val input = bytes(0x05, 0x01, 0x80, 0xFA, 0x0F, 0xF0)
+        val out = ByteBuffer.allocate(4)
+        UsbExclusivePolicy.packDsdFromDop(wrap(input), out, dsdFrames = 1, channels = 1, subslot = 4)
+        assertEquals(
+            bytes(0x80, 0x01, 0xF0, 0x0F).toList(),
+            outArray(out, 4).toList(),
+        )
+    }
+
+    @Test
+    fun packDsdFromDopStereoInterleaved() {
+        val input = bytes(0x05, 0x01, 0x00, 0xFA, 0x80, 0x00)
+        val out = ByteBuffer.allocate(4)
+        UsbExclusivePolicy.packDsdFromDop(wrap(input), out, dsdFrames = 1, channels = 2, subslot = 2)
+        assertEquals(
+            bytes(0x80, 0x00, 0x01, 0x00).toList(),
+            outArray(out, 4).toList(),
+        )
+    }
+
+    @Test
+    fun selectDsdAltPicksDsdRawPreferringSubslot2() {
+        val picked = UsbExclusivePolicy.selectDsdAlt(
+            listOf(
+                alt(subslot = 3, dsdRaw = false),
+                alt(subslot = 4, dsdRaw = true),
+                alt(subslot = 2, dsdRaw = true),
+            ),
+            channels = 2,
+        )
+        assertEquals(2, picked?.subslotBytes)
+        assertTrue(picked?.dsdRaw == true)
+    }
+
+    @Test
+    fun selectDsdAltRejectsPcmAltsAndWrongChannels() {
+        assertNull(
+            UsbExclusivePolicy.selectDsdAlt(
+                listOf(alt(subslot = 3, dsdRaw = false)),
+                channels = 2,
+            ),
+        )
+        assertNull(
+            UsbExclusivePolicy.selectDsdAlt(
+                listOf(alt(subslot = 2, dsdRaw = true, channels = 6)),
+                channels = 2,
+            ),
+        )
+    }
+
     private fun bytes(vararg values: Int): ByteArray = ByteArray(values.size) { values[it].toByte() }
 
     private fun wrap(data: ByteArray): ByteBuffer = ByteBuffer.wrap(data)
