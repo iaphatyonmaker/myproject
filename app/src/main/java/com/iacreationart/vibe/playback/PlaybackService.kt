@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Bundle
 import android.util.Log
 import android.widget.Toast
 import androidx.compose.runtime.getValue
@@ -22,9 +23,12 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.common.MediaMetadata
+import androidx.media3.session.CommandButton
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaSession
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -54,6 +58,8 @@ class PlaybackService : MediaLibraryService() {
     companion object {
         private const val ROOT_ID = "vibe_root"
         private const val SONGS_ID = "vibe_songs"
+        private const val ACTION_TOGGLE_SHUFFLE = "com.iacreationart.vibe.TOGGLE_SHUFFLE"
+        private const val ACTION_CYCLE_REPEAT = "com.iacreationart.vibe.CYCLE_REPEAT"
         private val RECOVERABLE_CODES = setOf(
             PlaybackException.ERROR_CODE_DECODING_FAILED,
             PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED,
@@ -188,6 +194,20 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
+    private fun shuffleButton(): CommandButton =
+        CommandButton.Builder()
+            .setDisplayName(getString(R.string.shuffle))
+            .setIconResId(R.drawable.ic_widget_shuffle)
+            .setSessionCommand(SessionCommand(ACTION_TOGGLE_SHUFFLE, Bundle.EMPTY))
+            .build()
+
+    private fun repeatButton(): CommandButton =
+        CommandButton.Builder()
+            .setDisplayName(getString(R.string.repeat))
+            .setIconResId(R.drawable.ic_widget_repeat)
+            .setSessionCommand(SessionCommand(ACTION_CYCLE_REPEAT, Bundle.EMPTY))
+            .build()
+
     private fun updateWidget() {
         val player = mediaSession?.player ?: return
         PlayerUiState.title = player.mediaMetadata.title?.toString() ?: ""
@@ -201,6 +221,53 @@ class PlaybackService : MediaLibraryService() {
     private val libraryCallback = object : MediaLibraryService.MediaLibrarySession.Callback {
 
         private val libraryExecutor = Executors.newSingleThreadExecutor()
+
+        @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+        override fun onConnect(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): MediaSession.ConnectionResult {
+            if (!session.isMediaNotificationController(controller)) {
+                return super.onConnect(session, controller)
+            }
+            val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
+                .buildUpon()
+                .add(SessionCommand(ACTION_TOGGLE_SHUFFLE, Bundle.EMPTY))
+                .add(SessionCommand(ACTION_CYCLE_REPEAT, Bundle.EMPTY))
+                .build()
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+                .setAvailableSessionCommands(sessionCommands)
+                .setCustomLayout(ImmutableList.of(shuffleButton(), repeatButton()))
+                .build()
+        }
+
+        override fun onCustomCommand(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            customCommand: SessionCommand,
+            args: Bundle,
+        ): ListenableFuture<SessionResult> {
+            val player = session.player
+            when (customCommand.customAction) {
+                ACTION_TOGGLE_SHUFFLE -> {
+                    player.shuffleModeEnabled = !player.shuffleModeEnabled
+                }
+                ACTION_CYCLE_REPEAT -> {
+                    player.repeatMode = when (player.repeatMode) {
+                        Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                        Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                        else -> Player.REPEAT_MODE_OFF
+                    }
+                }
+            }
+            updateWidget()
+            if (session is MediaLibraryService.MediaLibrarySession) {
+                runCatching {
+                    session.setCustomLayout(controller, ImmutableList.of(shuffleButton(), repeatButton()))
+                }
+            }
+            return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+        }
 
         private fun loadSongs(): List<Song> =
             runCatching { MediaRepository.loadSongs(this@PlaybackService) }.getOrDefault(emptyList())

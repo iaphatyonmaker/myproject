@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.iacreationart.vibe.AudioPrefs
 import com.iacreationart.vibe.data.Album
 import com.iacreationart.vibe.data.Artist
 import com.iacreationart.vibe.data.Folder
@@ -115,6 +116,12 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun m3uFor(songs: List<Song>): String = M3uWriter.write(songs)
+
+    val recentSongs: List<Song>
+        get() {
+            val byId = songs.associateBy { it.id }
+            return AudioPrefs.recentSongIds(getApplication()).mapNotNull { byId[it] }
+        }
 
     fun songsOfPlaylist(playlist: Playlist): List<Song> {
         val byId = songs.associateBy { it.id }

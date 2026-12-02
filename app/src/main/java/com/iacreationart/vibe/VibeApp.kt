@@ -79,6 +79,7 @@ object AudioPrefs {
     private const val KEY_REPLAYGAIN = "replaygain_enabled"
     private const val KEY_CROSSFADE = "crossfade_seconds"
     private const val KEY_QUEUE = "persisted_queue"
+    private const val KEY_RECENT = "recent_song_ids"
     private val json = Json { ignoreUnknownKeys = true }
 
     fun crossfadeSeconds(context: Context): Int =
@@ -123,6 +124,26 @@ object AudioPrefs {
             .getString(KEY_QUEUE, null)
             ?.let { json.decodeFromString(SavedQueue.serializer(), it) }
     }.getOrNull()
+
+    fun recordPlayedSong(context: Context, songId: Long) {
+        if (songId <= 0L) return
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val current = recentSongIds(context).toMutableList()
+        current.removeAll { it == songId }
+        current.add(0, songId)
+        prefs.edit()
+            .putString(KEY_RECENT, current.take(12).joinToString(","))
+            .apply()
+    }
+
+    fun recentSongIds(context: Context): List<Long> = runCatching {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_RECENT, null)
+            ?.split(',')
+            ?.mapNotNull { it.trim().toLongOrNull() }
+            ?.filter { it > 0L }
+            .orEmpty()
+    }.getOrDefault(emptyList())
 }
 
 class VibeApp : Application() {

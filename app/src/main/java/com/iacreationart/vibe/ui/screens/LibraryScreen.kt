@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -474,6 +475,29 @@ private fun SongsTab(
             }
         }
         LazyColumn(Modifier.fillMaxSize()) {
+            if (yearFilter == 0 && library.recentSongs.isNotEmpty()) {
+                item(key = "recent-header") {
+                    SectionHeader(stringResource(R.string.recently_played))
+                }
+                item(key = "recent-row") {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        items(library.recentSongs, key = { "recent-${it.id}" }) { song ->
+                            Box(
+                                Modifier
+                                    .size(72.dp)
+                                    .clickable {
+                                        player.play(library.recentSongs, library.recentSongs.indexOf(song))
+                                    },
+                            ) {
+                                CoverImage(albumId = song.albumId, modifier = Modifier.fillMaxSize())
+                            }
+                        }
+                    }
+                }
+            }
             items(shown, key = { it.id }) { song ->
                 SongRow(
                     song = song,

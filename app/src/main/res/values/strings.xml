@@ -80,4 +80,7 @@
     <string name="filter_all">Todos</string>
     <string name="backup_settings">Copia de seguridad de ajustes</string>
     <string name="restore_settings">Restaurar copia de seguridad</string>
+    <string name="recently_played">Reproduciendo recientemente</string>
+    <string name="volume_up">Subir volumen</string>
+    <string name="volume_down">Bajar volumen</string>
 </resources>

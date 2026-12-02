@@ -115,6 +115,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             fadeInAfterTransition(c)
             loadReplayGain(currentSong)
             persistQueue()
+            currentSong?.let { AudioPrefs.recordPlayedSong(getApplication(), it.id) }
         }
 
         override fun onShuffleModeEnabledChanged(enabled: Boolean) {

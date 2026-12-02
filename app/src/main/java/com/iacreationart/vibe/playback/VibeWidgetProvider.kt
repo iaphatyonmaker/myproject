@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.widget.RemoteViews
@@ -19,6 +20,8 @@ class VibeWidgetProvider : AppWidgetProvider() {
         const val ACTION_TOGGLE = "com.iacreationart.vibe.WIDGET_TOGGLE"
         const val ACTION_NEXT = "com.iacreationart.vibe.WIDGET_NEXT"
         const val ACTION_PREV = "com.iacreationart.vibe.WIDGET_PREV"
+        const val ACTION_VOL_UP = "com.iacreationart.vibe.WIDGET_VOL_UP"
+        const val ACTION_VOL_DOWN = "com.iacreationart.vibe.WIDGET_VOL_DOWN"
 
         private var lastArtworkKey: String? = null
         private var lastArtwork: Bitmap? = null
@@ -48,6 +51,8 @@ class VibeWidgetProvider : AppWidgetProvider() {
             views.setOnClickPendingIntent(R.id.widget_prev, pending(context, ACTION_PREV, 1))
             views.setOnClickPendingIntent(R.id.widget_play, pending(context, ACTION_TOGGLE, 2))
             views.setOnClickPendingIntent(R.id.widget_next, pending(context, ACTION_NEXT, 3))
+            views.setOnClickPendingIntent(R.id.widget_vol_up, pending(context, ACTION_VOL_UP, 4))
+            views.setOnClickPendingIntent(R.id.widget_vol_down, pending(context, ACTION_VOL_DOWN, 5))
             manager.updateAppWidget(ids, views)
         }
 
@@ -105,6 +110,17 @@ class VibeWidgetProvider : AppWidgetProvider() {
             ACTION_TOGGLE, ACTION_NEXT, ACTION_PREV -> {
                 try {
                     context.startService(Intent(context, PlaybackService::class.java).setAction(intent.action))
+                } catch (_: Throwable) {
+                }
+            }
+            ACTION_VOL_UP, ACTION_VOL_DOWN -> {
+                try {
+                    val audio = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                    audio?.adjustStreamVolume(
+                        AudioManager.STREAM_MUSIC,
+                        if (intent.action == ACTION_VOL_UP) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER,
+                        AudioManager.FLAG_SHOW_UI,
+                    )
                 } catch (_: Throwable) {
                 }
             }
