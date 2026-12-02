@@ -93,4 +93,9 @@
     <string name="tags_saved">Tags saved</string>
     <string name="tags_error">Could not save tags</string>
     <string name="write_access_denied">Write permission denied</string>
+    <string name="bitperfect">Bit-perfect (direct to DAC)</string>
+    <string name="out_usb">USB DAC</string>
+    <string name="out_wired">Wired headphones</string>
+    <string name="out_bluetooth">Bluetooth</string>
+    <string name="out_speaker">Speaker</string>
 </resources>

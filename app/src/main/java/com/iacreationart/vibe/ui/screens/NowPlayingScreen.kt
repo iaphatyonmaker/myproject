@@ -476,10 +476,14 @@ private fun AudioFormatBadge(contentColor: Color) {
     val codec = AudioFormatState.codec
     val sampleRate = AudioFormatState.sampleRate
     val bitrate = AudioFormatState.bitrate
+    val outputDevice = AudioFormatState.outputDevice
+    val offload = AudioFormatState.offloadActive
     if (codec.isEmpty() || sampleRate <= 0) return
     val parts = mutableListOf(codecLabel(codec))
     parts.add(String.format(Locale.US, "%.1f kHz", sampleRate / 1000f))
     if (bitrate > 0) parts.add("${bitrate / 1000} kbps")
+    if (outputDevice.isNotBlank()) parts.add(outputDevice)
+    if (offload) parts.add("BIT-PERFECT")
     Text(
         text = parts.joinToString(" · "),
         style = MaterialTheme.typography.labelSmall,

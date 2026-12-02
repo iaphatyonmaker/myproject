@@ -81,6 +81,7 @@ object AudioPrefs {
     private const val KEY_QUEUE = "persisted_queue"
     private const val KEY_RECENT = "recent_song_ids"
     private const val KEY_GAPLESS = "gapless_enabled"
+    private const val KEY_BITPERFECT = "bitperfect_enabled"
     private val json = Json { ignoreUnknownKeys = true }
 
     fun crossfadeSeconds(context: Context): Int =
@@ -154,6 +155,17 @@ object AudioPrefs {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putBoolean(KEY_GAPLESS, value)
+            .apply()
+    }
+
+    fun isBitPerfectEnabled(context: Context): Boolean =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_BITPERFECT, false)
+
+    fun setBitPerfectEnabled(context: Context, value: Boolean) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_BITPERFECT, value)
             .apply()
     }
 }

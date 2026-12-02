@@ -83,6 +83,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var gaplessEnabled by mutableStateOf(true)
         private set
+    var bitPerfectEnabled by mutableStateOf(false)
+        private set
     private var currentGainDb: Float? = null
     private var fadeJob: Job? = null
     private var queueRestored = false
@@ -138,6 +140,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             c.addListener(playerListener)
             replayGainEnabled = AudioPrefs.isReplayGainEnabled(app)
             gaplessEnabled = AudioPrefs.isGaplessEnabled(app)
+            bitPerfectEnabled = AudioPrefs.isBitPerfectEnabled(app)
             crossfadeSeconds = AudioPrefs.crossfadeSeconds(app)
             syncFromController()
             applyTargetVolume()
@@ -164,6 +167,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         val app = getApplication<Application>()
         replayGainEnabled = AudioPrefs.isReplayGainEnabled(app)
         gaplessEnabled = AudioPrefs.isGaplessEnabled(app)
+        bitPerfectEnabled = AudioPrefs.isBitPerfectEnabled(app)
         crossfadeSeconds = AudioPrefs.crossfadeSeconds(app)
         currentGainDb = null
         fadeJob?.cancel()
@@ -231,6 +235,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun enableGapless(enabled: Boolean) {
         gaplessEnabled = enabled
         AudioPrefs.setGaplessEnabled(getApplication(), enabled)
+    }
+
+    fun enableBitPerfect(enabled: Boolean) {
+        bitPerfectEnabled = enabled
+        AudioPrefs.setBitPerfectEnabled(getApplication(), enabled)
     }
 
     private fun targetVolume(): Float {

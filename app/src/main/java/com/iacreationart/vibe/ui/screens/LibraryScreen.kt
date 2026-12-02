@@ -525,6 +525,16 @@ private fun SettingsMenu(
             },
         )
         DropdownMenuItem(
+            text = { Text(stringResource(R.string.bitperfect)) },
+            onClick = { player.enableBitPerfect(!player.bitPerfectEnabled) },
+            trailingIcon = {
+                Switch(
+                    checked = player.bitPerfectEnabled,
+                    onCheckedChange = { player.enableBitPerfect(it) },
+                )
+            },
+        )
+        DropdownMenuItem(
             text = { Text(stringResource(R.string.backup_settings)) },
             onClick = {
                 backupLauncher.launch("vibe-music-backup.json")

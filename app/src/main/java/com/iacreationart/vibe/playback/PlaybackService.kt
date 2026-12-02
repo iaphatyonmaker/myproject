@@ -4,6 +4,10 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.widget.Toast
@@ -21,6 +25,7 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.AudioTrackConfig
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.audio.SilenceSkippingAudioProcessor
 import androidx.media3.common.MediaMetadata
@@ -45,6 +50,8 @@ object AudioFormatState {
     var codec by mutableStateOf("")
     var sampleRate by mutableStateOf(0)
     var bitrate by mutableStateOf(0)
+    var outputDevice by mutableStateOf("")
+    var offloadActive by mutableStateOf(false)
 }
 
 object PlayerUiState {
@@ -89,6 +96,7 @@ class PlaybackService : MediaLibraryService() {
                 context: Context,
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean,
+                enableOffload: Boolean,
             ): AudioSink {
                 return try {
                     val processors = if (AudioPrefs.isGaplessEnabled(context)) {
@@ -96,13 +104,25 @@ class PlaybackService : MediaLibraryService() {
                     } else {
                         arrayOf(parametricEqProcessor, SilenceSkippingAudioProcessor())
                     }
+                    val eqActive = ParametricEqState.enabled &&
+                        ParametricEqState.gains.any { it != 0f }
+                    val crossfadeActive = AudioPrefs.crossfadeSeconds(context) > 0
+                    val bitPerfectWanted = AudioPrefs.isBitPerfectEnabled(context)
+                    val useOffload = enableOffload && bitPerfectWanted && !eqActive && !crossfadeActive
                     DefaultAudioSink.Builder(context)
                         .setAudioProcessors(processors)
                         .setEnableFloatOutput(enableFloatOutput)
                         .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                        .setOffloadMode(
+                            if (useOffload) {
+                                DefaultAudioSink.OFFLOAD_MODE_ENABLED_GAPLESS_REQUIRED
+                            } else {
+                                DefaultAudioSink.OFFLOAD_MODE_DISABLED
+                            },
+                        )
                         .build()
                 } catch (_: Throwable) {
-                    super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams)
+                    super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams, enableOffload)
                         ?: DefaultAudioSink.Builder().build()
                 }
             }
@@ -176,7 +196,32 @@ class PlaybackService : MediaLibraryService() {
                 AudioFormatState.sampleRate = format.sampleRate
                 AudioFormatState.bitrate = format.bitrate
             }
+
+            @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+            override fun onAudioTrackInitialized(
+                eventTime: AnalyticsListener.EventTime,
+                audioTrackConfig: AudioTrackConfig,
+            ) {
+                AudioFormatState.offloadActive = audioTrackConfig.offload
+            }
         })
+
+        if (Build.VERSION.SDK_INT >= 23) {
+            val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            audioManager?.registerAudioDeviceCallback(
+                object : AudioDeviceCallback() {
+                    override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>) {
+                        updateOutputDevice()
+                    }
+
+                    override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>) {
+                        updateOutputDevice()
+                    }
+                },
+                null,
+            )
+        }
+        updateOutputDevice()
 
         equalizerManager.attach(player.audioSessionId)
         attachVisualizer(player.audioSessionId)
@@ -188,6 +233,33 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibraryService.MediaLibrarySession? =
         mediaSession
+
+    private fun updateOutputDevice() {
+        if (Build.VERSION.SDK_INT < 23) {
+            AudioFormatState.outputDevice = getString(R.string.out_speaker)
+            return
+        }
+        val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val devices = audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS) ?: arrayOf()
+        val device = devices.firstOrNull {
+            it.type == AudioDeviceInfo.TYPE_USB_DEVICE || it.type == AudioDeviceInfo.TYPE_USB_HEADSET
+        } ?: devices.firstOrNull {
+            it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET
+        } ?: devices.firstOrNull {
+            it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+        } ?: devices.firstOrNull {
+            it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER || it.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
+        }
+        AudioFormatState.outputDevice = when {
+            device == null -> ""
+            device.type == AudioDeviceInfo.TYPE_USB_DEVICE || device.type == AudioDeviceInfo.TYPE_USB_HEADSET ->
+                getString(R.string.out_usb)
+            device.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES || device.type == AudioDeviceInfo.TYPE_WIRED_HEADSET ->
+                getString(R.string.out_wired)
+            device.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> getString(R.string.out_bluetooth)
+            else -> getString(R.string.out_speaker)
+        }
+    }
 
     private fun attachVisualizer(sessionId: Int) {
         AudioSessionState.sessionId = sessionId
