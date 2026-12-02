@@ -30,6 +30,12 @@ class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
 
     companion object {
         val shared = ParametricEqProcessor()
+
+        val nativeAvailable: Boolean = runCatching {
+            System.loadLibrary("vibe_dsp")
+            true
+        }.getOrDefault(false)
+
         private const val PREFS = "vibe_eq"
         private const val KEY_ENABLED = "peq.enabled"
         private const val KEY_DITHER = "peq.dither"
@@ -46,6 +52,55 @@ class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
     private var sampleRate = 0
     private var channelCount = 0
     private var filterState = FloatArray(0)
+
+    @Volatile
+    private var nativeHandle = 0L
+
+    private fun ensureNative(): Long {
+        if (!nativeAvailable) return 0L
+        if (nativeHandle == 0L) {
+            runCatching {
+                nativeHandle = nativeCreate(ParametricEqState.BAND_COUNT)
+                if (nativeHandle != 0L && sampleRate > 0) {
+                    nativeSetCoefficients(
+                        nativeHandle,
+                        ParametricEqState.freqs,
+                        ParametricEqState.gains,
+                        ParametricEqState.qs,
+                        sampleRate,
+                    )
+                }
+            }.onFailure {
+                nativeHandle = 0L
+            }
+        }
+        return nativeHandle
+    }
+
+    private external fun nativeCreate(bandCount: Int): Long
+
+    private external fun nativeSetCoefficients(
+        handle: Long,
+        freqs: FloatArray,
+        gains: FloatArray,
+        qs: FloatArray,
+        sampleRate: Int,
+    )
+
+    private external fun nativeReset(handle: Long)
+
+    private external fun nativeProcess(
+        handle: Long,
+        input: ByteBuffer,
+        output: ByteBuffer,
+        inPos: Int,
+        outPos: Int,
+        byteCount: Int,
+        channels: Int,
+        encoding: Int,
+        dither: Boolean,
+        metrics: FloatArray,
+    ): Int
 
     @Volatile
     private var coeffs = Array(ParametricEqState.BAND_COUNT) { Biquad.flat() }
@@ -146,6 +201,20 @@ class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
         } else {
             Array(ParametricEqState.BAND_COUNT) { Biquad.flat() }
         }
+        if (nativeAvailable && sampleRate > 0) {
+            runCatching {
+                val h = ensureNative()
+                if (h != 0L) {
+                    nativeSetCoefficients(
+                        h,
+                        ParametricEqState.freqs,
+                        ParametricEqState.gains,
+                        ParametricEqState.qs,
+                        sampleRate,
+                    )
+                }
+            }
+        }
         updateActive()
     }
 
@@ -165,6 +234,12 @@ class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
         sampleRate = inputAudioFormat.sampleRate
         channelCount = inputAudioFormat.channelCount
         filterState = FloatArray(channelCount * ParametricEqState.BAND_COUNT * 4)
+        if (nativeAvailable) {
+            runCatching {
+                val h = ensureNative()
+                if (h != 0L) nativeReset(h)
+            }
+        }
         recompute()
         return inputAudioFormat
     }
@@ -183,7 +258,39 @@ class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
                 inputAudioFormat.encoding == C.ENCODING_PCM_16BIT)
         if (canProcess) {
             try {
-                process(inputBuffer, outputBuffer, remaining)
+                var handled = false
+                if (nativeAvailable) {
+                    val h = ensureNative()
+                    if (h != 0L) {
+                        val metrics = FloatArray(2)
+                        val rc = nativeProcess(
+                            h,
+                            inputBuffer,
+                            outputBuffer,
+                            inputBuffer.position(),
+                            outputBuffer.position(),
+                            remaining,
+                            channelCount,
+                            inputAudioFormat.encoding,
+                            ParametricEqState.dither,
+                            metrics,
+                        )
+                        if (rc == 0) {
+                            handled = true
+                            if (metrics[0] > 1.0e-3f && metrics[1] < 1.0e-6f) {
+                                dspBroken = true
+                                active = false
+                                filterState = FloatArray(channelCount * ParametricEqState.BAND_COUNT * 4)
+                                if (nativeHandle != 0L) {
+                                    runCatching { nativeReset(nativeHandle) }
+                                }
+                            }
+                        }
+                    }
+                }
+                if (!handled) {
+                    process(inputBuffer, outputBuffer, remaining)
+                }
                 outputBuffer.position(0)
                 outputBuffer.limit(remaining)
                 inputBuffer.position(inputBuffer.limit())
@@ -192,6 +299,9 @@ class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
                 dspBroken = true
                 active = false
                 filterState = FloatArray(channelCount * ParametricEqState.BAND_COUNT * 4)
+                if (nativeHandle != 0L) {
+                    runCatching { nativeReset(nativeHandle) }
+                }
             }
         }
         outputBuffer.clear()
