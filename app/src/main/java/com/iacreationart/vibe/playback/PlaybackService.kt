@@ -175,17 +175,23 @@ class PlaybackService : MediaLibraryService() {
                     val crossfadeActive = AudioPrefs.crossfadeSeconds(context) > 0
                     val crossfeedActive = ParametricEqState.crossfeedEnabled
                     val bitPerfectWanted = AudioPrefs.isBitPerfectEnabled(context)
-                    val useOffload =
+                    val purePathWanted =
                         bitPerfectWanted && !eqActive && !crossfadeActive && !crossfeedActive
+                    val exclusiveCapable = purePathWanted && UsbDirectSession.available
+                    val dacConnected = exclusiveCapable && UsbDacController.probe(context) != null
                     val sink = DefaultAudioSink.Builder(context)
                         .setAudioProcessors(processors)
                         .setEnableFloatOutput(enableFloatOutput)
                         .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                         .build()
-                    if (useOffload && Build.VERSION.SDK_INT >= 29) {
+                    if (purePathWanted && !dacConnected && Build.VERSION.SDK_INT >= 29) {
                         sink.setOffloadMode(AudioSink.OFFLOAD_MODE_ENABLED_GAPLESS_REQUIRED)
                     }
-                    sink
+                    if (exclusiveCapable) {
+                        UsbExclusiveSink.wrap(sink, applicationContext)
+                    } else {
+                        sink
+                    }
                 } catch (_: Throwable) {
                     super.buildAudioSink(context, enableFloatOutput, enableAudioTrackPlaybackParams)
                         ?: DefaultAudioSink.Builder().build()

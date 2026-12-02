@@ -33,6 +33,8 @@ typedef struct {
     int fifoRead;
     int fifoWrite;
     int fifoUsed;
+    volatile int inflight;
+    volatile int paused;
     struct usbdevfs_urb *urbs[MAX_URBS];
 } UsbIso;
 
@@ -58,6 +60,7 @@ static void refill_urb(UsbIso *u, struct usbdevfs_urb *urb) {
         if (take > first) memcpy(dst + first, u->fifo, take - first);
         u->fifoRead = (u->fifoRead + take) % u->fifoSize;
         u->fifoUsed -= take;
+        u->inflight += u->urbBytes;
         pthread_cond_broadcast(&u->spaceCond);
     }
     pthread_mutex_unlock(&u->lock);
@@ -83,6 +86,10 @@ static void *iso_loop(void *arg) {
     LOGI("iso iniciado: %d URBs x %d paquetes x %d bytes", submitted, u->packetsPerUrb, u->packetSize);
     int idleMs = 0;
     while (u->running) {
+        if (u->paused) {
+            usleep(2000);
+            continue;
+        }
         struct usbdevfs_urb *completed = NULL;
         int rc = ioctl(u->fd, USBDEVFS_REAPURBNDELAY, &completed);
         if (rc < 0) {
@@ -100,6 +107,11 @@ static void *iso_loop(void *arg) {
             continue;
         }
         idleMs = 0;
+        if (u->inflight >= u->urbBytes) {
+            u->inflight -= u->urbBytes;
+        } else {
+            u->inflight = 0;
+        }
         refill_urb(u, completed);
         if (ioctl(u->fd, USBDEVFS_SUBMITURB, completed) < 0) {
             LOGW("resubmit fallo: %s", strerror(errno));
@@ -274,4 +286,42 @@ Java_com_iacreationart_vibe_playback_UsbDirectSession_nativeUsbStop(
     UsbIso *u = (UsbIso *) (intptr_t) handle;
     if (!u) return;
     nativeStopAll(u);
+}
+
+JNIEXPORT void JNICALL
+Java_com_iacreationart_vibe_playback_UsbDirectSession_nativeUsbPause(
+        JNIEnv *env, jclass clazz, jlong handle, jboolean pause) {
+    (void) env;
+    (void) clazz;
+    UsbIso *u = (UsbIso *) (intptr_t) handle;
+    if (!u) return;
+    u->paused = pause ? 1 : 0;
+}
+
+JNIEXPORT void JNICALL
+Java_com_iacreationart_vibe_playback_UsbDirectSession_nativeUsbFlush(
+        JNIEnv *env, jclass clazz, jlong handle) {
+    (void) env;
+    (void) clazz;
+    UsbIso *u = (UsbIso *) (intptr_t) handle;
+    if (!u) return;
+    pthread_mutex_lock(&u->lock);
+    u->fifoRead = 0;
+    u->fifoWrite = 0;
+    u->fifoUsed = 0;
+    pthread_cond_broadcast(&u->spaceCond);
+    pthread_mutex_unlock(&u->lock);
+}
+
+JNIEXPORT jint JNICALL
+Java_com_iacreationart_vibe_playback_UsbDirectSession_nativeUsbPending(
+        JNIEnv *env, jclass clazz, jlong handle) {
+    (void) env;
+    (void) clazz;
+    UsbIso *u = (UsbIso *) (intptr_t) handle;
+    if (!u) return -1;
+    pthread_mutex_lock(&u->lock);
+    int pending = u->fifoUsed + u->inflight;
+    pthread_mutex_unlock(&u->lock);
+    return pending;
 }
