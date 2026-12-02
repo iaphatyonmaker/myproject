@@ -158,9 +158,9 @@ object UsbDirectSession {
                     if ((alt.fbMaxPacket and 0x7FF) >= 4) 4 else 3
                 } else 0
                 val freqNominal = if (packetsPerMs == 8) {
-                    ((rate shl 10) + 62) / 125
+                    (((rate.toLong() shl 10) + 62) / 125).toInt()
                 } else {
-                    ((rate shl 13) + 62) / 125
+                    (((rate.toLong() shl 13) + 62) / 125).toInt()
                 }
                 val handle = nativeUsbOpen(
                     connection.fileDescriptor,
