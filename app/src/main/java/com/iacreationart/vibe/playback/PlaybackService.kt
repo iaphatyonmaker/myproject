@@ -152,6 +152,28 @@ class PlaybackService : MediaLibraryService() {
 
     private var mediaSession: MediaLibraryService.MediaLibrarySession? = null
 
+    private fun outputRouteName(): String {
+        val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return "?"
+        val types = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            .filter { it.isSink }
+            .joinToString("+") { dev ->
+                when (dev.type) {
+                    AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> "bt"
+                    AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> "bt-sco"
+                    AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+                    AudioDeviceInfo.TYPE_WIRED_HEADSET,
+                    -> "jack"
+                    AudioDeviceInfo.TYPE_USB_DEVICE,
+                    AudioDeviceInfo.TYPE_USB_HEADSET,
+                    AudioDeviceInfo.TYPE_USB_ACCESSORY,
+                    -> "usb"
+                    AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "speaker"
+                    else -> "t${dev.type}"
+                }
+            }
+        return if (types.isEmpty()) "none" else types
+    }
+
     private fun diagAppend(line: String) {
         runCatching {
             val f = File(filesDir, "audio_diag.txt")
@@ -165,7 +187,9 @@ class PlaybackService : MediaLibraryService() {
                 "cfw=${ParametricEqState.crossfeedEnabled} " +
                 "eqAct=${parametricEqProcessor.diagActive} eqBrk=${parametricEqProcessor.diagBroken} " +
                 "conv=${ConvolverState.enabled} hasIr=${ConvolverState.hasIr} " +
-                "wet=${ConvolverState.wet} convAct=${convolverProcessor.diagActive} convBrk=${convolverProcessor.diagBroken}"
+                "wet=${ConvolverState.wet} convAct=${convolverProcessor.diagActive} convBrk=${convolverProcessor.diagBroken} " +
+                "spd=${player.playbackParameters.speed} pitch=${player.playbackParameters.pitch} " +
+                "vol=${player.volume} out=${outputRouteName()}"
             val ts = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US).format(Date())
             f.appendText("$ts $prefs | $line\n")
         }
