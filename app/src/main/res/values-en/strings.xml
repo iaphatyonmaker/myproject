@@ -103,6 +103,7 @@
     <string name="dsd_dop">Native DSD (DoP, Android 12+)</string>
     <string name="safe_audio">Safe audio mode (no DSP; restart required)</string>
     <string name="audio_diag">Audio diagnostics (share log)</string>
+    <string name="tone_test">Tone test (direct AudioTrack)</string>
     <string name="crossfeed">Crossfeed (headphones)</string>
     <string name="usb_direct_test">Test exclusive USB</string>
     <string name="usb_direct_no_dac">No USB DAC detected</string>

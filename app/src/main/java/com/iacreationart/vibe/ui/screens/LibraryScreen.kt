@@ -593,6 +593,13 @@ private fun SettingsMenu(
             },
         )
         DropdownMenuItem(
+            text = { Text(stringResource(R.string.tone_test)) },
+            onClick = {
+                onDismiss()
+                com.iacreationart.vibe.playback.ToneTest.play(context)
+            },
+        )
+        DropdownMenuItem(
             text = { Text(stringResource(R.string.usb_direct_test)) },
             onClick = {
                 onDismiss()
