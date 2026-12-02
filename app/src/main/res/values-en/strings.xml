@@ -90,9 +90,12 @@
     <string name="tag_title">Title</string>
     <string name="tag_artist">Artist</string>
     <string name="tag_album">Album</string>
+    <string name="tag_genre">Genre</string>
+    <string name="restore_tags">Restore tags</string>
     <string name="save">Save</string>
     <string name="tags_saved">Tags saved</string>
     <string name="tags_error">Could not save tags</string>
+    <string name="tags_restored">Tags restored</string>
     <string name="write_access_denied">Write permission denied</string>
     <string name="bitperfect">Bit-perfect (direct to DAC)</string>
     <string name="out_usb">USB DAC</string>

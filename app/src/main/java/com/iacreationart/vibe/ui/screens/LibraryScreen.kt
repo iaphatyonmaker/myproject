@@ -118,15 +118,15 @@ fun LibraryScreen(
     var showSettings by remember { mutableStateOf(false) }
     var songForSheet by remember { mutableStateOf<Song?>(null) }
     var editTagsSong by remember { mutableStateOf<Song?>(null) }
-    var pendingTags by remember { mutableStateOf(Triple("", "", "")) }
+    var pendingTags by remember { mutableStateOf(PendingTagEdit("", "", "", "")) }
     var showCreateDialog by remember { mutableStateOf(false) }
     var searchActive by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    val saveTagsNow: (Song, String, String, String) -> Unit = { song, title, artist, album ->
+    val saveTagsNow: (Song, String, String, String, String) -> Unit = { song, title, artist, album, genre ->
         scope.launch(Dispatchers.IO) {
-            val result = TagEditor.save(context, song, title, artist, album)
+            val result = TagEditor.save(context, song, title, artist, album, genre)
             withContext(Dispatchers.Main) {
                 Toast.makeText(
                     context,
@@ -138,14 +138,28 @@ fun LibraryScreen(
         }
     }
 
+    val restoreTagsNow: (Song) -> Unit = { song ->
+        scope.launch(Dispatchers.IO) {
+            val result = TagEditor.restore(context, song)
+            withContext(Dispatchers.Main) {
+                Toast.makeText(
+                    context,
+                    context.getString(if (result.isSuccess) R.string.tags_restored else R.string.tags_error),
+                    Toast.LENGTH_SHORT,
+                ).show()
+                if (result.isSuccess) library.refresh()
+            }
+        }
+    }
+
     val writeRequestLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult(),
     ) { result ->
         val song = editTagsSong
-        val (title, artist, album) = pendingTags
+        val tags = pendingTags
         editTagsSong = null
         if (result.resultCode == Activity.RESULT_OK && song != null) {
-            saveTagsNow(song, title, artist, album)
+            saveTagsNow(song, tags.title, tags.artist, tags.album, tags.genre)
         } else {
             Toast.makeText(context, context.getString(R.string.write_access_denied), Toast.LENGTH_SHORT).show()
         }
@@ -155,18 +169,18 @@ fun LibraryScreen(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
         val song = editTagsSong
-        val (title, artist, album) = pendingTags
+        val tags = pendingTags
         editTagsSong = null
         if (granted && song != null) {
-            saveTagsNow(song, title, artist, album)
+            saveTagsNow(song, tags.title, tags.artist, tags.album, tags.genre)
         } else {
             Toast.makeText(context, context.getString(R.string.write_access_denied), Toast.LENGTH_SHORT).show()
         }
     }
 
-    val requestSaveTags: (Song, String, String, String) -> Unit = { song, title, artist, album ->
+    val requestSaveTags: (Song, String, String, String, String) -> Unit = { song, title, artist, album, genre ->
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            pendingTags = Triple(title, artist, album)
+            pendingTags = PendingTagEdit(title, artist, album, genre)
             editTagsSong = song
             runCatching {
                 val pendingIntent = MediaStore.createWriteRequest(context.contentResolver, listOf(song.playbackUri))
@@ -181,9 +195,9 @@ fun LibraryScreen(
                 Manifest.permission.WRITE_EXTERNAL_STORAGE,
             ) == PackageManager.PERMISSION_GRANTED
             if (granted) {
-                saveTagsNow(song, title, artist, album)
+                saveTagsNow(song, title, artist, album, genre)
             } else {
-                pendingTags = Triple(title, artist, album)
+                pendingTags = PendingTagEdit(title, artist, album, genre)
                 editTagsSong = song
                 writePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
             }
@@ -304,12 +318,21 @@ fun LibraryScreen(
     }
 
     editTagsSong?.let { song ->
+        val currentGenre = library.genres
+            .firstOrNull { genre -> genre.songs.any { it.id == song.id } }
+            ?.name
+            .orEmpty()
         EditTagsDialog(
             song = song,
+            initialGenre = currentGenre,
             onDismiss = { editTagsSong = null },
-            onSave = { title, artist, album ->
+            onSave = { title, artist, album, genre ->
                 editTagsSong = null
-                requestSaveTags(song, title, artist, album)
+                requestSaveTags(song, title, artist, album, genre)
+            },
+            onRestore = {
+                editTagsSong = null
+                restoreTagsNow(song)
             },
         )
     }
@@ -1099,12 +1122,17 @@ private fun AddToPlaylistSheet(
 @Composable
 private fun EditTagsDialog(
     song: Song,
+    initialGenre: String,
     onDismiss: () -> Unit,
-    onSave: (String, String, String) -> Unit,
+    onSave: (String, String, String, String) -> Unit,
+    onRestore: () -> Unit,
 ) {
+    val context = LocalContext.current
     var title by remember { mutableStateOf(song.title) }
     var artist by remember { mutableStateOf(song.artist) }
     var album by remember { mutableStateOf(song.album) }
+    var genre by remember { mutableStateOf(initialGenre) }
+    val canRestore = remember(song.id) { TagEditor.hasBackup(context, song.id) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.edit_tags)) },
@@ -1128,20 +1156,40 @@ private fun EditTagsDialog(
                     label = { Text(stringResource(R.string.tag_album)) },
                     singleLine = true,
                 )
+                OutlinedTextField(
+                    value = genre,
+                    onValueChange = { genre = it },
+                    label = { Text(stringResource(R.string.tag_genre)) },
+                    singleLine = true,
+                )
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(title.trim(), artist.trim(), album.trim()) }) {
+            TextButton(onClick = { onSave(title.trim(), artist.trim(), album.trim(), genre.trim()) }) {
                 Text(stringResource(R.string.save))
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.cancel))
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (canRestore) {
+                    TextButton(onClick = onRestore) {
+                        Text(stringResource(R.string.restore_tags))
+                    }
+                }
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.cancel))
+                }
             }
         },
     )
 }
+
+private data class PendingTagEdit(
+    val title: String,
+    val artist: String,
+    val album: String,
+    val genre: String,
+)
 
 @Composable
 private fun CreatePlaylistDialog(
