@@ -1,8 +1,10 @@
 package com.iacreationart.vibe.data
 
 import org.jaudiotagger.audio.AudioFileIO
+import org.jaudiotagger.tag.Tag
+import org.jaudiotagger.tag.id3.AbstractID3v2Frame
 import org.jaudiotagger.tag.id3.AbstractID3v2Tag
-import org.jaudiotagger.tag.id3.framebody.AbstractTextFrameBody
+import org.jaudiotagger.tag.id3.framebody.FrameBodyTXXX
 import java.io.File
 
 object ReplayGainReader {
@@ -19,12 +21,13 @@ object ReplayGainReader {
         }.getOrNull()
     }
 
-    private fun readFromTag(tag: org.jaudiotagger.tag.Tag): Float? {
+    private fun readFromTag(tag: Tag): Float? {
         val id3 = tag as? AbstractID3v2Tag
         if (id3 != null) {
-            val frames = runCatching { id3.getFields("TXXX") }.getOrNull() ?: return null
-            for (frame in frames) {
-                val body = runCatching { frame.body as? AbstractTextFrameBody }.getOrNull() ?: continue
+            val fields = runCatching { id3.getFields("TXXX") }.getOrNull() ?: return null
+            for (field in fields) {
+                val frame = field as? AbstractID3v2Frame ?: continue
+                val body = runCatching { frame.body as? FrameBodyTXXX }.getOrNull() ?: continue
                 if (body.description.equals("REPLAYGAIN_TRACK_GAIN", ignoreCase = true)) {
                     return parseGainDb(body.text)
                 }

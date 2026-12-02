@@ -57,6 +57,7 @@ fun SongListScreen(
         pending?.songs ?: emptyList()
     }
     val editable = playlist != null
+    val editablePlaylist = playlist
 
     val context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
@@ -141,11 +142,13 @@ fun SongListScreen(
                 SongRow(
                     song = song,
                     onClick = { player.play(songs, index) },
-                    trailingContent = if (editable) {
+                    trailingContent = if (editablePlaylist != null) {
                         {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 IconButton(
-                                    onClick = { library.moveInPlaylist(playlist.id, index, index - 1) },
+                                    onClick = {
+                                        library.moveInPlaylist(editablePlaylist.id, index, index - 1)
+                                    },
                                     enabled = index > 0,
                                 ) {
                                     Icon(
@@ -154,7 +157,9 @@ fun SongListScreen(
                                     )
                                 }
                                 IconButton(
-                                    onClick = { library.moveInPlaylist(playlist.id, index, index + 1) },
+                                    onClick = {
+                                        library.moveInPlaylist(editablePlaylist.id, index, index + 1)
+                                    },
                                     enabled = index < songs.lastIndex,
                                 ) {
                                     Icon(
@@ -163,7 +168,7 @@ fun SongListScreen(
                                     )
                                 }
                                 IconButton(
-                                    onClick = { library.removeFromPlaylist(playlist.id, song.id) },
+                                    onClick = { library.removeFromPlaylist(editablePlaylist.id, song.id) },
                                 ) {
                                     Icon(
                                         Icons.Rounded.Close,
