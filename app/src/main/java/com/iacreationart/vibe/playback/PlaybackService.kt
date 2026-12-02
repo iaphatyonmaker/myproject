@@ -221,20 +221,10 @@ class PlaybackService : MediaLibraryService() {
                         ?: DefaultAudioSink.Builder(context).build()
                 }
                 return try {
-                    val dspNeeded =
-                        (ParametricEqState.enabled && ParametricEqState.gains.any { it != 0f }) ||
-                            ParametricEqState.crossfeedEnabled ||
-                            (ConvolverState.enabled && ConvolverState.hasIr)
-                    val processors: Array<AudioProcessor> = if (dspNeeded) {
-                        if (AudioPrefs.isGaplessEnabled(context)) {
-                            arrayOf(parametricEqProcessor, convolverProcessor)
-                        } else {
-                            arrayOf(parametricEqProcessor, convolverProcessor, SilenceSkippingAudioProcessor())
-                        }
-                    } else if (AudioPrefs.isGaplessEnabled(context)) {
-                        arrayOf()
+                    val processors: Array<AudioProcessor> = if (AudioPrefs.isGaplessEnabled(context)) {
+                        arrayOf(parametricEqProcessor, convolverProcessor)
                     } else {
-                        arrayOf(SilenceSkippingAudioProcessor())
+                        arrayOf(parametricEqProcessor, convolverProcessor, SilenceSkippingAudioProcessor())
                     }
                     val eqActive = ParametricEqState.enabled &&
                         ParametricEqState.gains.any { it != 0f }

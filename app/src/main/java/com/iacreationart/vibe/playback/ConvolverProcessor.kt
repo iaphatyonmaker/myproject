@@ -242,14 +242,16 @@ class ConvolverProcessor private constructor() : BaseAudioProcessor() {
     ): AudioProcessor.AudioFormat {
         val accepted = inputAudioFormat.encoding == C.ENCODING_PCM_16BIT ||
             inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
-        val wanted = nativeAvailable && !dspBroken && ConvolverState.hasIr
-        if (!accepted || !wanted) {
+        if (!accepted) {
+            convActive = false
             return AudioProcessor.AudioFormat.NOT_SET
         }
         sampleRate = inputAudioFormat.sampleRate
         channelCount = inputAudioFormat.channelCount
-        if (!configureNativeNow()) {
-            return AudioProcessor.AudioFormat.NOT_SET
+        val wanted = nativeAvailable && !dspBroken && ConvolverState.hasIr
+        if (!wanted || !configureNativeNow()) {
+            convActive = false
+            return inputAudioFormat
         }
         convActive = ConvolverState.enabled
         return inputAudioFormat
