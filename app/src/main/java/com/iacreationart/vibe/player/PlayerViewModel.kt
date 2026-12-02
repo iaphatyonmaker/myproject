@@ -203,6 +203,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         AudioPrefs.setCrossfadeSeconds(getApplication(), crossfadeSeconds)
         if (crossfadeSeconds <= 0) {
             crossfadeArmed = false
+            fadeJob?.cancel()
+            applyTargetVolume()
         }
     }
 
@@ -322,6 +324,11 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                     positionMs = controller?.currentPosition?.coerceAtLeast(0) ?: 0L
                     persistQueueThrottled()
                     maybeCrossfade()
+                    val c = controller
+                    if (c != null && fadeJob?.isActive != true) {
+                        val t = targetVolume()
+                        if (kotlin.math.abs(c.volume - t) > 1.0e-4f) c.volume = t
+                    }
                     delay(250)
                 }
             }
@@ -489,8 +496,12 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 c.volume = target * (step / steps.toFloat())
                 delay(20)
             }
-            c.pause()
-            c.volume = 0f
+            if (!c.isPlaying) {
+                c.pause()
+                c.volume = 0f
+            } else {
+                c.volume = target
+            }
         }
     }
 
