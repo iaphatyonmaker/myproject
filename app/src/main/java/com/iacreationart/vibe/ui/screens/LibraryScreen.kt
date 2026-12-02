@@ -35,9 +35,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Category
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Folder
@@ -74,6 +76,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -85,6 +88,8 @@ import androidx.core.content.ContextCompat
 import com.iacreationart.vibe.R
 import com.iacreationart.vibe.ThemeMode
 import com.iacreationart.vibe.ThemeState
+import com.iacreationart.vibe.data.Artist
+import com.iacreationart.vibe.data.Folder
 import com.iacreationart.vibe.data.SettingsBackup
 import com.iacreationart.vibe.data.TagEditor
 import com.iacreationart.vibe.data.Song
@@ -765,28 +770,117 @@ private fun ArtistsTab(
     library: LibraryViewModel,
     onOpenList: () -> Unit,
 ) {
-    if (library.artists.isEmpty()) {
-        EmptyState(stringResource(R.string.empty_library), Modifier.fillMaxSize())
-        return
-    }
-    LazyColumn(Modifier.fillMaxSize()) {
-        items(library.artists, key = { it.id }) { artist ->
-            val artistName = artist.name.ifBlank { stringResource(R.string.unknown_artist) }
-            ListItem(
-                headlineContent = { Text(artistName) },
-                supportingContent = {
-                    Text(stringResource(R.string.songs_count, artist.songs.size))
-                },
-                leadingContent = {
-                    Icon(Icons.Rounded.Person, contentDescription = null)
-                },
-                modifier = Modifier.clickable {
-                    library.pendingList = PendingList(title = artistName, songs = artist.songs)
-                    onOpenList()
-                },
-            )
+    val openArtist = remember { mutableStateOf<Artist?>(null) }
+    val artist = openArtist.value
+    if (artist == null) {
+        if (library.artists.isEmpty()) {
+            EmptyState(stringResource(R.string.empty_library), Modifier.fillMaxSize())
+            return
+        }
+        LazyColumn(Modifier.fillMaxSize()) {
+            items(library.artists, key = { it.id }) { item ->
+                val artistName = item.name.ifBlank { stringResource(R.string.unknown_artist) }
+                ListItem(
+                    headlineContent = { Text(artistName) },
+                    supportingContent = {
+                        Text(stringResource(R.string.songs_count, item.songs.size))
+                    },
+                    leadingContent = {
+                        Icon(Icons.Rounded.Person, contentDescription = null)
+                    },
+                    trailingContent = {
+                        Icon(Icons.Rounded.ChevronRight, contentDescription = null)
+                    },
+                    modifier = Modifier.clickable { openArtist.value = item },
+                )
+            }
+        }
+    } else {
+        val albums = artist.songs
+            .groupBy { it.albumId }
+            .map { (albumId, list) ->
+                Triple(albumId, list.first().album.ifBlank { "" }, list.sortedBy { it.track })
+            }
+            .sortedBy { it.second.lowercase() }
+        Column(Modifier.fillMaxSize()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                IconButton(onClick = { openArtist.value = null }) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null)
+                }
+                Text(
+                    text = artist.name.ifBlank { stringResource(R.string.unknown_artist) },
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(2),
+                contentPadding = PaddingValues(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                items(albums, key = { it.first }) { (albumId, albumName, albumSongs) ->
+                    Column(
+                        Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable {
+                                library.pendingList = PendingList(
+                                    title = albumName.ifBlank { stringResource(R.string.unknown_album) },
+                                    songs = albumSongs,
+                                )
+                                onOpenList()
+                            },
+                    ) {
+                        CoverImage(
+                            albumId = albumId,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(1f),
+                            cornerRadius = 16,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = albumName.ifBlank { stringResource(R.string.unknown_album) },
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = stringResource(R.string.songs_count, albumSongs.size),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
         }
     }
+}
+
+private fun childFolders(all: List<Folder>, path: String): List<Folder> {
+    val prefix = if (path.isEmpty()) "" else "$path/"
+    val candidates = all.filter { it.path != path && it.path.startsWith(prefix) }
+    return candidates.filter { c ->
+        candidates.none { o -> o.path != c.path && c.path.startsWith("${o.path}/") }
+    }.sortedBy { it.name.lowercase() }
+}
+
+private fun folderSubtreeSongs(all: List<Folder>, path: String): Int {
+    val prefix = if (path.isEmpty()) "" else "$path/"
+    return all.filter { it.path == path || it.path.startsWith(prefix) }.sumOf { it.songs.size }
+}
+
+private fun parentFolderPath(all: List<Folder>, path: String): String {
+    return all.map { it.path }
+        .filter { path.startsWith("$it/") }
+        .maxByOrNull { it.length } ?: ""
 }
 
 @Composable
@@ -798,20 +892,59 @@ private fun FoldersTab(
         EmptyState(stringResource(R.string.empty_library), Modifier.fillMaxSize())
         return
     }
+    val openPath = remember { mutableStateOf("") }
+    val all = library.folders
+    val current = all.firstOrNull { it.path == openPath.value }
     LazyColumn(Modifier.fillMaxSize()) {
-        items(library.folders, key = { it.path }) { folder ->
+        if (openPath.value.isNotEmpty()) {
+            item {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    IconButton(onClick = { openPath.value = parentFolderPath(all, openPath.value) }) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = null)
+                    }
+                    Text(
+                        text = current?.name ?: openPath.value.substringAfterLast('/'),
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+        current?.let { folder ->
+            if (folder.songs.isNotEmpty()) {
+                item {
+                    ListItem(
+                        headlineContent = {
+                            Text(stringResource(R.string.songs_count, folder.songs.size))
+                        },
+                        leadingContent = {
+                            Icon(Icons.Rounded.MusicNote, contentDescription = null)
+                        },
+                        modifier = Modifier.clickable {
+                            library.pendingList = PendingList(title = folder.name, songs = folder.songs)
+                            onOpenList()
+                        },
+                    )
+                }
+            }
+        }
+        items(childFolders(all, openPath.value), key = { it.path }) { folder ->
             ListItem(
                 headlineContent = { Text(folder.name) },
                 supportingContent = {
-                    Text(stringResource(R.string.songs_count, folder.songs.size))
+                    Text(stringResource(R.string.songs_count, folderSubtreeSongs(all, folder.path)))
                 },
                 leadingContent = {
                     Icon(Icons.Rounded.Folder, contentDescription = null)
                 },
-                modifier = Modifier.clickable {
-                    library.pendingList = PendingList(title = folder.name, songs = folder.songs)
-                    onOpenList()
+                trailingContent = {
+                    Icon(Icons.Rounded.ChevronRight, contentDescription = null)
                 },
+                modifier = Modifier.clickable { openPath.value = folder.path },
             )
         }
     }
