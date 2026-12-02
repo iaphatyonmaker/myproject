@@ -229,10 +229,14 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 val steps = 10
                 val stepDelay = (window * 0.6f / steps).toLong().coerceAtLeast(20L)
                 for (step in steps downTo 1) {
+                    if (!c.isPlaying) {
+                        c.volume = target
+                        return@launch
+                    }
                     c.volume = target * (step / steps.toFloat())
                     delay(stepDelay)
                 }
-                c.seekToNextMediaItem()
+                if (c.isPlaying) c.seekToNextMediaItem() else c.volume = target
             }
         }
     }
@@ -505,12 +509,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 c.volume = target * (step / steps.toFloat())
                 delay(20)
             }
-            if (!c.isPlaying) {
-                c.pause()
-                c.volume = 0f
-            } else {
-                c.volume = target
-            }
+            c.pause()
+            c.volume = 0f
         }
     }
 
