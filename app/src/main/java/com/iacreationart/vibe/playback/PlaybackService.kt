@@ -178,6 +178,7 @@ class PlaybackService : MediaLibraryService() {
         runCatching {
             val f = File(filesDir, "audio_diag.txt")
             if (f.length() > 200_000L) f.delete()
+            val p = mediaSession?.player
             val prefs = "safe=${AudioPrefs.isSafeAudioMode(this)} bit=${AudioPrefs.isBitPerfectEnabled(this)} " +
                 "float=${AudioPrefs.isFloatOutputEnabled(this)} gap=${AudioPrefs.isGaplessEnabled(this)} " +
                 "usb=${AudioPrefs.isUsbDacEnabled(this)} dop=${AudioPrefs.isDsdDopEnabled(this)} " +
@@ -188,8 +189,8 @@ class PlaybackService : MediaLibraryService() {
                 "eqAct=${parametricEqProcessor.diagActive} eqBrk=${parametricEqProcessor.diagBroken} " +
                 "conv=${ConvolverState.enabled} hasIr=${ConvolverState.hasIr} " +
                 "wet=${ConvolverState.wet} convAct=${convolverProcessor.diagActive} convBrk=${convolverProcessor.diagBroken} " +
-                "spd=${player.playbackParameters.speed} pitch=${player.playbackParameters.pitch} " +
-                "vol=${player.volume} out=${outputRouteName()}"
+                "spd=${p?.playbackParameters?.speed ?: 1f} pitch=${p?.playbackParameters?.pitch ?: 1f} " +
+                "vol=${p?.volume ?: 1f} out=${outputRouteName()}"
             val ts = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US).format(Date())
             f.appendText("$ts $prefs | $line\n")
         }
