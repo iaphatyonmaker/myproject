@@ -10,6 +10,7 @@ import com.iacreationart.vibe.data.Album
 import com.iacreationart.vibe.data.Artist
 import com.iacreationart.vibe.data.Folder
 import com.iacreationart.vibe.data.MediaRepository
+import com.iacreationart.vibe.data.M3uWriter
 import com.iacreationart.vibe.data.Playlist
 import com.iacreationart.vibe.data.PlaylistStore
 import com.iacreationart.vibe.data.Song
@@ -113,27 +114,16 @@ class LibraryViewModel(app: Application) : AndroidViewModel(app) {
         playlistStore.save(playlists)
     }
 
-    fun m3uFor(songs: List<Song>): String {
-        val builder = StringBuilder("#EXTM3U\n")
-        songs.forEach { song ->
-            builder.append("#EXTINF:")
-                .append(song.durationMs / 1000)
-                .append(',')
-                .append(song.artist.ifBlank { song.album.ifBlank { song.title } })
-                .append(" - ")
-                .append(song.title)
-                .append('\n')
-            val location = song.path.ifBlank { song.externalUri ?: "" }
-            if (location.isNotBlank()) {
-                builder.append(location).append('\n')
-            }
-        }
-        return builder.toString()
-    }
+    fun m3uFor(songs: List<Song>): String = M3uWriter.write(songs)
 
     fun songsOfPlaylist(playlist: Playlist): List<Song> {
         val byId = songs.associateBy { it.id }
         return playlist.songIds.mapNotNull { byId[it] }
+    }
+
+    fun importPlaylists(list: List<Playlist>) {
+        playlists = list
+        playlistStore.save(playlists)
     }
 
     val albums: List<Album>

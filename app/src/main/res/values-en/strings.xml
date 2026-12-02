@@ -73,4 +73,11 @@
     <string name="playlist_exported">Playlist exported</string>
     <string name="playlist_export_error">Could not export playlist</string>
     <string name="replaygain">ReplayGain</string>
+    <string name="amoled_pure">Pure AMOLED (true black)</string>
+    <string name="accent_color">Accent color</string>
+    <string name="crossfade_off">Crossfade off</string>
+    <string name="crossfade_seconds">Crossfade %1$d s</string>
+    <string name="filter_all">All</string>
+    <string name="backup_settings">Backup settings</string>
+    <string name="restore_settings">Restore backup</string>
 </resources>

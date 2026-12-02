@@ -85,6 +85,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private var fadeJob: Job? = null
     private var queueRestored = false
     private var lastQueuePersistAt = 0L
+    var crossfadeSeconds by mutableStateOf(0)
+        private set
+    private var crossfadeArmed = false
 
     private var tickerJob: Job? = null
     private var sleepJob: Job? = null
@@ -108,6 +111,8 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             currentSong = queue.getOrNull(c.currentMediaItemIndex)
             lyrics = null
             positionMs = 0L
+            crossfadeArmed = false
+            fadeInAfterTransition(c)
             loadReplayGain(currentSong)
             persistQueue()
         }
@@ -129,6 +134,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             controller = c
             c.addListener(playerListener)
             replayGainEnabled = AudioPrefs.isReplayGainEnabled(app)
+            crossfadeSeconds = AudioPrefs.crossfadeSeconds(app)
             syncFromController()
             applyTargetVolume()
         }, ContextCompat.getMainExecutor(app))
@@ -148,6 +154,63 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         currentSong = queue.getOrNull(c.currentMediaItemIndex)
         restartTicker()
         loadReplayGain(currentSong)
+    }
+
+    fun reloadAudioSettings() {
+        val app = getApplication<Application>()
+        replayGainEnabled = AudioPrefs.isReplayGainEnabled(app)
+        crossfadeSeconds = AudioPrefs.crossfadeSeconds(app)
+        currentGainDb = null
+        fadeJob?.cancel()
+        applyTargetVolume()
+    }
+
+    fun setCrossfade(seconds: Int) {
+        crossfadeSeconds = seconds.coerceIn(0, 12)
+        AudioPrefs.setCrossfadeSeconds(getApplication(), crossfadeSeconds)
+        if (crossfadeSeconds <= 0) {
+            crossfadeArmed = false
+        }
+    }
+
+    private fun maybeCrossfade() {
+        val seconds = crossfadeSeconds
+        if (seconds <= 0 || crossfadeArmed) return
+        val c = controller ?: return
+        if (!c.isPlaying || c.mediaItemCount < 2) return
+        val duration = c.duration
+        if (duration <= 0L) return
+        val window = seconds * 1000L
+        val remaining = duration - c.currentPosition
+        if (remaining in 1..window) {
+            crossfadeArmed = true
+            fadeJob?.cancel()
+            fadeJob = viewModelScope.launch {
+                val target = targetVolume()
+                val steps = 10
+                val stepDelay = (window * 0.6f / steps).toInt().coerceAtLeast(20)
+                for (step in steps downTo 1) {
+                    c.volume = target * (step / steps.toFloat())
+                    delay(stepDelay)
+                }
+                c.seekToNextMediaItem()
+            }
+        }
+    }
+
+    private fun fadeInAfterTransition(c: Player) {
+        if (crossfadeSeconds <= 0) return
+        fadeJob?.cancel()
+        fadeJob = viewModelScope.launch {
+            val target = targetVolume()
+            c.volume = 0f
+            val steps = 6
+            for (step in 1..steps) {
+                c.volume = target * (step / steps.toFloat())
+                delay(30)
+            }
+            c.volume = target
+        }
     }
 
     fun enableReplayGain(enabled: Boolean) {
@@ -195,6 +258,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
                 while (isActive) {
                     positionMs = controller?.currentPosition?.coerceAtLeast(0) ?: 0L
                     persistQueueThrottled()
+                    maybeCrossfade()
                     delay(250)
                 }
             }

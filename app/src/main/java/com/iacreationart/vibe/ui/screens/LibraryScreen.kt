@@ -1,12 +1,18 @@
 package com.iacreationart.vibe.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.padding
@@ -16,6 +22,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -31,6 +38,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -46,6 +54,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import com.iacreationart.vibe.R
 import com.iacreationart.vibe.ThemeMode
 import com.iacreationart.vibe.ThemeState
+import com.iacreationart.vibe.data.SettingsBackup
 import com.iacreationart.vibe.data.Song
 import com.iacreationart.vibe.player.LibraryViewModel
 import com.iacreationart.vibe.player.PendingList
@@ -69,6 +79,8 @@ import com.iacreationart.vibe.player.PlayerViewModel
 import com.iacreationart.vibe.ui.components.CoverImage
 import com.iacreationart.vibe.ui.components.EmptyState
 import com.iacreationart.vibe.ui.components.SongRow
+import com.iacreationart.vibe.ui.theme.AccentChoices
+import com.iacreationart.vibe.ui.theme.accentColor
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -115,6 +127,7 @@ fun LibraryScreen(
                         expanded = showSettings,
                         onDismiss = { showSettings = false },
                         player = player,
+                        library = library,
                     )
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -278,8 +291,40 @@ private fun SettingsMenu(
     expanded: Boolean,
     onDismiss: () -> Unit,
     player: PlayerViewModel,
+    library: LibraryViewModel,
 ) {
     val context = LocalContext.current
+    val crossfadeSteps = listOf(0, 2, 4, 6, 8, 12)
+
+    val backupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { output ->
+                    output.write(
+                        SettingsBackup.export(context, library.playlists).toByteArray(Charsets.UTF_8),
+                    )
+                }
+            }
+        }
+    }
+    val restoreLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            val payload = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    SettingsBackup.import(context, input.readBytes().toString(Charsets.UTF_8))
+                }
+            }.getOrNull()
+            payload?.let {
+                library.importPlaylists(it.playlists)
+                player.reloadAudioSettings()
+            }
+        }
+    }
+
     DropdownMenu(expanded = expanded, onDismissRequest = onDismiss) {
         DropdownMenuItem(
             text = { Text(stringResource(R.string.theme_system)) },
@@ -303,6 +348,16 @@ private fun SettingsMenu(
             },
         )
         DropdownMenuItem(
+            text = { Text(stringResource(R.string.amoled_pure)) },
+            onClick = { ThemeState.setAmoled(context, !ThemeState.amoled) },
+            trailingIcon = {
+                Switch(
+                    checked = ThemeState.amoled,
+                    onCheckedChange = { ThemeState.setAmoled(context, it) },
+                )
+            },
+        )
+        DropdownMenuItem(
             text = { Text(stringResource(R.string.dynamic_accent)) },
             onClick = {
                 ThemeState.setDynamicAccent(context, !ThemeState.dynamicAccent)
@@ -315,6 +370,36 @@ private fun SettingsMenu(
             },
         )
         DropdownMenuItem(
+            text = { Text(stringResource(R.string.accent_color)) },
+            onClick = {
+                ThemeState.setAccentIndex(context, (ThemeState.accentIndex + 1) % AccentChoices.size)
+            },
+            trailingIcon = {
+                Box(
+                    Modifier
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .background(accentColor(ThemeState.accentIndex)),
+                )
+            },
+        )
+        DropdownMenuItem(
+            text = {
+                Text(
+                    if (player.crossfadeSeconds <= 0) {
+                        stringResource(R.string.crossfade_off)
+                    } else {
+                        stringResource(R.string.crossfade_seconds, player.crossfadeSeconds)
+                    },
+                )
+            },
+            onClick = {
+                val next = crossfadeSteps[(crossfadeSteps.indexOf(player.crossfadeSeconds) + 1)
+                    .mod(crossfadeSteps.size)]
+                player.setCrossfade(next)
+            },
+        )
+        DropdownMenuItem(
             text = { Text(stringResource(R.string.replaygain)) },
             onClick = { player.enableReplayGain(!player.replayGainEnabled) },
             trailingIcon = {
@@ -324,9 +409,24 @@ private fun SettingsMenu(
                 )
             },
         )
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.backup_settings)) },
+            onClick = {
+                backupLauncher.launch("vibe-music-backup.json")
+                onDismiss()
+            },
+        )
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.restore_settings)) },
+            onClick = {
+                restoreLauncher.launch(arrayOf("application/json"))
+                onDismiss()
+            },
+        )
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SongsTab(
     library: LibraryViewModel,
@@ -337,13 +437,49 @@ private fun SongsTab(
         EmptyState(stringResource(R.string.empty_library), Modifier.fillMaxSize())
         return
     }
-    LazyColumn(Modifier.fillMaxSize()) {
-        items(library.songs, key = { it.id }) { song ->
-            SongRow(
-                song = song,
-                onClick = { player.play(library.songs, library.songs.indexOf(song)) },
-                onMore = { onMore(song) },
-            )
+    var yearFilter by rememberSaveable { mutableStateOf(0) }
+    val years = library.songs
+        .map { it.year }
+        .filter { it > 0 }
+        .distinct()
+        .sortedDescending()
+        .take(8)
+    val shown = if (yearFilter == 0) {
+        library.songs
+    } else {
+        library.songs.filter { it.year == yearFilter }
+    }
+    Column(Modifier.fillMaxSize()) {
+        if (years.isNotEmpty()) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilterChip(
+                    selected = yearFilter == 0,
+                    onClick = { yearFilter = 0 },
+                    label = { Text(stringResource(R.string.filter_all)) },
+                )
+                years.forEach { year ->
+                    FilterChip(
+                        selected = yearFilter == year,
+                        onClick = { yearFilter = if (yearFilter == year) 0 else year },
+                        label = { Text(year.toString()) },
+                    )
+                }
+            }
+        }
+        LazyColumn(Modifier.fillMaxSize()) {
+            items(shown, key = { it.id }) { song ->
+                SongRow(
+                    song = song,
+                    onClick = { player.play(shown, shown.indexOf(song)) },
+                    onMore = { onMore(song) },
+                )
+            }
         }
     }
 }
