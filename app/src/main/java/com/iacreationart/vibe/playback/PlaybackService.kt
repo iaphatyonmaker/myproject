@@ -31,6 +31,7 @@ import com.iacreationart.vibe.R
 import com.iacreationart.vibe.data.MediaRepository
 import com.iacreationart.vibe.data.Song
 import com.iacreationart.vibe.player.toMediaItem
+import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 
 object AudioFormatState {
@@ -225,15 +226,18 @@ class PlaybackService : MediaLibraryService() {
             pageSize: Int,
             params: MediaLibraryService.LibraryParams?,
         ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
-            return Futures.submit({
-                if (parentId == ROOT_ID) {
-                    LibraryResult.ofItemList(ImmutableList.of(songsNode()), params)
-                } else if (parentId == SONGS_ID) {
-                    LibraryResult.ofItemList(ImmutableList.copyOf(loadSongs().map { it.toMediaItem() }), params)
-                } else {
-                    LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE)
-                }
-            }, libraryExecutor)
+            return Futures.submit(
+                Callable {
+                    if (parentId == ROOT_ID) {
+                        LibraryResult.ofItemList(ImmutableList.of(songsNode()), params)
+                    } else if (parentId == SONGS_ID) {
+                        LibraryResult.ofItemList(ImmutableList.copyOf(loadSongs().map { it.toMediaItem() }), params)
+                    } else {
+                        LibraryResult.ofError<ImmutableList<MediaItem>>(LibraryResult.RESULT_ERROR_BAD_VALUE)
+                    }
+                },
+                libraryExecutor,
+            )
         }
 
         override fun onAddMediaItems(
@@ -241,12 +245,15 @@ class PlaybackService : MediaLibraryService() {
             controller: MediaSession.ControllerInfo,
             mediaItems: List<MediaItem>,
         ): ListenableFuture<List<MediaItem>> {
-            return Futures.submit({
-                val byId = loadSongs().associateBy { it.id.toString() }
-                mediaItems.mapNotNull { item ->
-                    byId[item.mediaId]?.toMediaItem() ?: item.takeIf { it.localConfiguration != null }
-                }
-            }, libraryExecutor)
+            return Futures.submit(
+                Callable {
+                    val byId = loadSongs().associateBy { it.id.toString() }
+                    mediaItems.mapNotNull { item ->
+                        byId[item.mediaId]?.toMediaItem() ?: item.takeIf { it.localConfiguration != null }
+                    }
+                },
+                libraryExecutor,
+            )
         }
     }
 

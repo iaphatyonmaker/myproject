@@ -188,7 +188,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             fadeJob = viewModelScope.launch {
                 val target = targetVolume()
                 val steps = 10
-                val stepDelay = (window * 0.6f / steps).toInt().coerceAtLeast(20)
+                val stepDelay = (window * 0.6f / steps).toLong().coerceAtLeast(20L)
                 for (step in steps downTo 1) {
                     c.volume = target * (step / steps.toFloat())
                     delay(stepDelay)
