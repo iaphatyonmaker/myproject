@@ -209,6 +209,32 @@ class ParametricEqProcessor private constructor() : BaseAudioProcessor() {
         prefs?.edit()?.putString(KEY_GAINS, updated.joinToString(",") { "%.2f".format(it) })?.apply()
     }
 
+    fun applyAutoEq(filters: List<AutoEqParser.Filter>): Int {
+        val count = filters.size.coerceAtMost(ParametricEqState.BAND_COUNT)
+        if (count == 0) return 0
+        val newFreqs = FloatArray(ParametricEqState.BAND_COUNT) { DEFAULT_FREQS[it] }
+        val newGains = FloatArray(ParametricEqState.BAND_COUNT)
+        val newQs = FloatArray(ParametricEqState.BAND_COUNT) { DEFAULT_Q }
+        for (i in 0 until count) {
+            val f = filters[i]
+            newFreqs[i] = f.hz.coerceIn(20f, 20000f)
+            newGains[i] = f.gainDb.coerceIn(-12f, 12f)
+            newQs[i] = f.q.coerceIn(0.4f, 4f)
+        }
+        ParametricEqState.freqs = newFreqs
+        ParametricEqState.gains = newGains
+        ParametricEqState.qs = newQs
+        ParametricEqState.enabled = true
+        prefs?.edit()
+            ?.putString(KEY_FREQS, newFreqs.joinToString(",") { "%.1f".format(it) })
+            ?.putString(KEY_GAINS, newGains.joinToString(",") { "%.2f".format(it) })
+            ?.putString(KEY_QS, newQs.joinToString(",") { "%.2f".format(it) })
+            ?.putBoolean(KEY_ENABLED, true)
+            ?.apply()
+        recompute()
+        return count
+    }
+
     val crossfeedActive: Boolean
         get() = ParametricEqState.crossfeedEnabled && nativeAvailable
 

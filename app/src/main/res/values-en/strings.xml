@@ -107,4 +107,13 @@
     <string name="usb_direct_permiso">Grant DAC permission and try again</string>
     <string name="usb_direct_ok">Exclusive USB active: tone sent to DAC (%1$s)</string>
     <string name="usb_direct_error">Exclusive USB: %1$s</string>
+    <string name="autoeq_import">Import AutoEq</string>
+    <string name="autoeq_applied">AutoEq applied (%1$d filters)</string>
+    <string name="autoeq_error">Could not read AutoEq profile</string>
+    <string name="convolver">Convolver (room impulses)</string>
+    <string name="convolver_load_ir">Load IR (WAV)</string>
+    <string name="convolver_ir_loaded">IR: %1$s</string>
+    <string name="convolver_ir_error">Could not read IR (WAV PCM 16/24/32)</string>
+    <string name="convolver_wet">Wet mix</string>
+    <string name="convolver_clear">Remove IR</string>
 </resources>

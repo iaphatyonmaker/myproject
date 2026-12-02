@@ -123,6 +123,9 @@ import com.iacreationart.vibe.data.Lyrics
 import com.iacreationart.vibe.data.albumArtUri
 import com.iacreationart.vibe.playback.AudioFormatState
 import com.iacreationart.vibe.playback.AudioSessionState
+import com.iacreationart.vibe.playback.AutoEqParser
+import com.iacreationart.vibe.playback.ConvolverProcessor
+import com.iacreationart.vibe.playback.ConvolverState
 import com.iacreationart.vibe.playback.EqualizerManager
 import com.iacreationart.vibe.playback.EqualizerState
 import com.iacreationart.vibe.playback.ParametricEqProcessor
@@ -1047,6 +1050,61 @@ private fun EqualizerPanel(
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 8.dp),
     ) {
+        val context = LocalContext.current
+        val autoEqLauncher = rememberLauncherForActivityResult(
+            ActivityResultContracts.OpenDocument(),
+        ) { uri ->
+            if (uri != null) {
+                runCatching {
+                    val text = context.contentResolver.openInputStream(uri)
+                        ?.bufferedReader()?.use { it.readText() }
+                    val filters = text?.let { AutoEqParser.parse(it) } ?: emptyList()
+                    val applied = ParametricEqProcessor.shared.applyAutoEq(filters)
+                    android.widget.Toast.makeText(
+                        context,
+                        if (applied > 0) context.getString(R.string.autoeq_applied, applied)
+                        else context.getString(R.string.autoeq_error),
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                }.onFailure {
+                    android.widget.Toast.makeText(
+                        context,
+                        context.getString(R.string.autoeq_error),
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            }
+        }
+        val irLauncher = rememberLauncherForActivityResult(
+            ActivityResultContracts.OpenDocument(),
+        ) { uri ->
+            if (uri != null) {
+                runCatching {
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    val name = uri.lastPathSegment ?: "ir.wav"
+                    val ok = bytes != null && ConvolverProcessor.shared.loadIr(name, bytes)
+                    if (ok) {
+                        android.widget.Toast.makeText(
+                            context,
+                            context.getString(R.string.convolver_ir_loaded, name),
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                    } else {
+                        android.widget.Toast.makeText(
+                            context,
+                            context.getString(R.string.convolver_ir_error),
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                }.onFailure {
+                    android.widget.Toast.makeText(
+                        context,
+                        context.getString(R.string.convolver_ir_error),
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            }
+        }
         Row(
             Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -1105,6 +1163,24 @@ private fun EqualizerPanel(
                         .padding(horizontal = 10.dp, vertical = 5.dp),
                 )
             }
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.autoeq_import),
+                style = MaterialTheme.typography.labelSmall,
+                color = contentColor,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(accentColor.copy(alpha = 0.18f))
+                    .clickable {
+                        autoEqLauncher.launch(arrayOf("text/*", "application/octet-stream"))
+                    }
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+            )
         }
         Spacer(Modifier.height(6.dp))
         Row(
@@ -1227,6 +1303,86 @@ private fun EqualizerPanel(
                 onCheckedChange = { ParametricEqProcessor.shared.setDither(it) },
             )
         }
+        Spacer(Modifier.height(10.dp))
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(R.string.convolver),
+                style = MaterialTheme.typography.titleSmall,
+                color = contentColor,
+                modifier = Modifier.weight(1f),
+            )
+            Switch(
+                checked = ConvolverState.enabled,
+                onCheckedChange = { ConvolverProcessor.shared.setEnabled(it) },
+            )
+        }
+        if (ConvolverState.hasIr) {
+            Text(
+                text = stringResource(R.string.convolver_ir_loaded, ConvolverState.irName),
+                style = MaterialTheme.typography.labelSmall,
+                color = contentColor.copy(alpha = 0.7f),
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = stringResource(R.string.convolver_wet),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = contentColor.copy(alpha = 0.7f),
+                    modifier = Modifier.width(110.dp),
+                )
+                Slider(
+                    value = ConvolverState.wet,
+                    onValueChange = { ConvolverProcessor.shared.setWet(it) },
+                    valueRange = 0f..1f,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(34.dp),
+                    colors = SliderDefaults.colors(
+                        thumbColor = highlightColor,
+                        activeTrackColor = accentColor,
+                        inactiveTrackColor = contentColor.copy(alpha = 0.25f),
+                    ),
+                )
+                Text(
+                    text = String.format(Locale.US, "%d%%", (ConvolverState.wet * 100).toInt()),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = contentColor.copy(alpha = 0.7f),
+                    modifier = Modifier.width(48.dp),
+                )
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.convolver_load_ir),
+                style = MaterialTheme.typography.labelSmall,
+                color = contentColor,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(accentColor.copy(alpha = 0.18f))
+                    .clickable {
+                        irLauncher.launch(arrayOf("audio/*", "application/octet-stream"))
+                    }
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+            )
+            if (ConvolverState.hasIr) {
+                Text(
+                    text = stringResource(R.string.convolver_clear),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = contentColor,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(contentColor.copy(alpha = 0.12f))
+                        .clickable { ConvolverProcessor.shared.clearIr() }
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
         Text(
             text = stringResource(R.string.bass_boost),
             style = MaterialTheme.typography.labelMedium,

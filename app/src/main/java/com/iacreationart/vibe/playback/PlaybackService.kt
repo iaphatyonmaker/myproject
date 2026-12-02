@@ -148,6 +148,7 @@ class PlaybackService : MediaLibraryService() {
     private val equalizerManager = EqualizerManager.shared
     private val visualizerManager = VisualizerManager.shared
     private val parametricEqProcessor = ParametricEqProcessor.shared
+    private val convolverProcessor = ConvolverProcessor.shared
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     override fun onCreate() {
@@ -155,6 +156,7 @@ class PlaybackService : MediaLibraryService() {
 
         equalizerManager.init(this)
         parametricEqProcessor.init(this)
+        convolverProcessor.init(this)
         DsdPlaybackState.dopEnabled = AudioPrefs.isDsdDopEnabled(this) && Build.VERSION.SDK_INT >= 31
 
         val renderersFactory = object : DefaultRenderersFactory(this) {
@@ -166,9 +168,9 @@ class PlaybackService : MediaLibraryService() {
             ): AudioSink {
                 return try {
                     val processors = if (AudioPrefs.isGaplessEnabled(context)) {
-                        arrayOf(parametricEqProcessor)
+                        arrayOf(parametricEqProcessor, convolverProcessor)
                     } else {
-                        arrayOf(parametricEqProcessor, SilenceSkippingAudioProcessor())
+                        arrayOf(parametricEqProcessor, convolverProcessor, SilenceSkippingAudioProcessor())
                     }
                     val eqActive = ParametricEqState.enabled &&
                         ParametricEqState.gains.any { it != 0f }
@@ -176,7 +178,8 @@ class PlaybackService : MediaLibraryService() {
                     val crossfeedActive = ParametricEqState.crossfeedEnabled
                     val bitPerfectWanted = AudioPrefs.isBitPerfectEnabled(context)
                     val purePathWanted =
-                        bitPerfectWanted && !eqActive && !crossfadeActive && !crossfeedActive
+                        bitPerfectWanted && !eqActive && !crossfadeActive && !crossfeedActive &&
+                        !ConvolverState.enabled
                     val exclusiveCapable = purePathWanted && UsbDirectSession.available
                     val dacConnected = exclusiveCapable && UsbDacController.probe(context) != null
                     val sink = DefaultAudioSink.Builder(context)

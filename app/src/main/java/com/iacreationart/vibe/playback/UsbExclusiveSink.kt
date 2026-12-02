@@ -151,7 +151,7 @@ object UsbExclusiveSink {
             if (!UsbDirectSession.available) return null
             if (!AudioPrefs.isBitPerfectEnabled(app)) return null
             val eqActive = ParametricEqState.enabled && ParametricEqState.gains.any { it != 0f }
-            if (eqActive || ParametricEqState.crossfeedEnabled) return null
+            if (eqActive || ParametricEqState.crossfeedEnabled || ConvolverState.enabled) return null
             if (AudioPrefs.crossfadeSeconds(app) > 0) return null
             val inBytes = when (format.pcmEncoding) {
                 C.ENCODING_PCM_16BIT -> 2

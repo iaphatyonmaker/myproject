@@ -107,4 +107,13 @@
     <string name="usb_direct_permiso">Concede permiso al DAC y vuelve a intentarlo</string>
     <string name="usb_direct_ok">USB exclusivo activo: tono enviado al DAC (%1$s)</string>
     <string name="usb_direct_error">USB exclusivo: %1$s</string>
+    <string name="autoeq_import">Importar AutoEq</string>
+    <string name="autoeq_applied">AutoEq aplicado (%1$d filtros)</string>
+    <string name="autoeq_error">No se pudo leer el perfil AutoEq</string>
+    <string name="convolver">Convolver (impulsos de sala)</string>
+    <string name="convolver_load_ir">Cargar IR (WAV)</string>
+    <string name="convolver_ir_loaded">IR: %1$s</string>
+    <string name="convolver_ir_error">No se pudo leer la IR (WAV PCM 16/24/32)</string>
+    <string name="convolver_wet">Mezcla wet</string>
+    <string name="convolver_clear">Quitar IR</string>
 </resources>
