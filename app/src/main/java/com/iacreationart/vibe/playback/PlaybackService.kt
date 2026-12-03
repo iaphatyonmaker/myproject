@@ -24,6 +24,14 @@ import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.exoplayer.DecoderCounters
@@ -115,6 +123,12 @@ class PlaybackService : MediaLibraryService() {
     private var lastToggleKey = 0
 
     private var player: ExoPlayer? = null
+
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var dspObserverJob: Job? = null
+    private var rebuildDebounceJob: Job? = null
+    private var lastDspKey: Triple<Boolean, Boolean, Boolean>? = null
+    private var rebuilding = false
 
     private val widgetTickHandler = Handler(Looper.getMainLooper())
     private val widgetTickRunnable = Runnable { updateWidget() }
@@ -500,6 +514,73 @@ class PlaybackService : MediaLibraryService() {
         mediaSession = MediaLibraryService.MediaLibrarySession.Builder(this, player, libraryCallback)
             .build()
         updateWidget()
+        observeDspState()
+    }
+
+    private fun observeDspState() {
+        dspObserverJob?.cancel()
+        dspObserverJob = serviceScope.launch {
+            snapshotFlow {
+                Triple(
+                    ParametricEqState.enabled && ParametricEqState.gains.any { it != 0f },
+                    ParametricEqState.crossfeedEnabled,
+                    ConvolverState.enabled && ConvolverState.hasIr,
+                )
+            }.collect { key ->
+                val previous = lastDspKey
+                lastDspKey = key
+                if (previous != null && previous != key && !rebuilding) {
+                    rebuildDebounceJob?.cancel()
+                    rebuildDebounceJob = serviceScope.launch {
+                        delay(500)
+                        rebuildPlayer()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun rebuildPlayer() {
+        if (rebuilding) return
+        val old = mediaSession?.player ?: return
+        rebuilding = true
+        try {
+            val items = (0 until old.mediaItemCount).map { old.getMediaItemAt(it) }
+            val index = old.currentMediaItemIndex
+            val position = old.currentPosition
+            val playWhenReady = old.playWhenReady
+            val shuffle = old.shuffleModeEnabled
+            val repeat = old.repeatMode
+            val params = old.playbackParameters
+
+            diagAppend("REBUILD dsp=$lastDspKey items=${items.size} idx=$index pos=$position playing=$playWhenReady")
+
+            runCatching { unregisterReceiver(usbReceiver) }
+            widgetTickHandler.removeCallbacksAndMessages(null)
+            rebuildDebounceJob?.cancel()
+            mediaSession?.run {
+                player.release()
+                release()
+            }
+            mediaSession = null
+            player = null
+            recoveryAttempts = 0
+
+            onCreate()
+
+            val newPlayer = player ?: return
+            if (items.isNotEmpty()) {
+                newPlayer.setMediaItems(items, index, position)
+                newPlayer.prepare()
+            }
+            newPlayer.shuffleModeEnabled = shuffle
+            newPlayer.repeatMode = repeat
+            newPlayer.setPlaybackParameters(params)
+            newPlayer.playWhenReady = playWhenReady
+            updateWidget()
+        } finally {
+            rebuilding = false
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibraryService.MediaLibrarySession? =
@@ -769,6 +850,9 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onDestroy() {
         widgetTickHandler.removeCallbacksAndMessages(null)
+        dspObserverJob?.cancel()
+        rebuildDebounceJob?.cancel()
+        serviceScope.cancel()
         runCatching { unregisterReceiver(usbReceiver) }
         runCatching { usbProbeExecutor.shutdownNow() }
         mediaSession?.run {

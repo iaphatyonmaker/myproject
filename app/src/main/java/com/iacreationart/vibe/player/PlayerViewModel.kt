@@ -116,7 +116,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private var tickerJob: Job? = null
     private var sleepJob: Job? = null
 
-    private val playerListener = object : MediaController.Listener {
+    private val playerListener = object : Player.Listener {
         override fun onIsPlayingChanged(playing: Boolean) {
             isPlaying = playing
             restartTicker()
@@ -149,7 +149,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         override fun onRepeatModeChanged(mode: Int) {
             repeatMode = mode
         }
+    }
 
+    private val disconnectListener = object : MediaController.Listener {
         override fun onDisconnected(controller: MediaController) {
             if (this@PlayerViewModel.controller === controller) {
                 this@PlayerViewModel.controller = null
@@ -169,7 +171,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         if (disposed) return
         val app = getApplication<Application>()
         val token = SessionToken(app, ComponentName(app, PlaybackService::class.java))
-        val future = MediaController.Builder(app, token).buildAsync()
+        val future = MediaController.Builder(app, token)
+            .setListener(disconnectListener)
+            .buildAsync()
         future.addListener({
             val c = runCatching { future.get() }.getOrNull()
             if (c == null) {
