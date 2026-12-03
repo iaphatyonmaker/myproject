@@ -209,6 +209,9 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             crossfadeArmed = false
             fadeJob?.cancel()
             applyTargetVolume()
+        } else if (gaplessEnabled) {
+            gaplessEnabled = false
+            AudioPrefs.setGaplessEnabled(getApplication(), false)
         }
     }
 
@@ -269,6 +272,13 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     fun enableGapless(enabled: Boolean) {
         gaplessEnabled = enabled
         AudioPrefs.setGaplessEnabled(getApplication(), enabled)
+        if (enabled && crossfadeSeconds > 0) {
+            crossfadeSeconds = 0
+            AudioPrefs.setCrossfadeSeconds(getApplication(), 0)
+            crossfadeArmed = false
+            fadeJob?.cancel()
+            applyTargetVolume()
+        }
     }
 
     fun enableBitPerfect(enabled: Boolean) {
