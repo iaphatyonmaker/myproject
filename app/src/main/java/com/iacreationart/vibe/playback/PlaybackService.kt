@@ -129,6 +129,8 @@ class PlaybackService : MediaLibraryService() {
     private var rebuildDebounceJob: Job? = null
     private var lastDspKey: Triple<Boolean, Boolean, Boolean>? = null
     private var rebuilding = false
+    private var dspSuppressed = false
+    private var silenceWatchdogJob: Job? = null
 
     private val widgetTickHandler = Handler(Looper.getMainLooper())
     private val widgetTickRunnable = Runnable { updateWidget() }
@@ -249,10 +251,10 @@ class PlaybackService : MediaLibraryService() {
                         ?: DefaultAudioSink.Builder(context).build()
                 }
                 return try {
-                    val dspNeeded =
-                        (ParametricEqState.enabled && ParametricEqState.gains.any { it != 0f }) ||
+                    val dspNeeded = !dspSuppressed &&
+                        ((ParametricEqState.enabled && ParametricEqState.gains.any { it != 0f }) ||
                             ParametricEqState.crossfeedEnabled ||
-                            (ConvolverState.enabled && ConvolverState.hasIr)
+                            (ConvolverState.enabled && ConvolverState.hasIr))
                     val processors: Array<AudioProcessor> = if (dspNeeded) {
                         if (AudioPrefs.isGaplessEnabled(context)) {
                             arrayOf(parametricEqProcessor, convolverProcessor)
@@ -530,6 +532,7 @@ class PlaybackService : MediaLibraryService() {
                 val previous = lastDspKey
                 lastDspKey = key
                 if (previous != null && previous != key && !rebuilding) {
+                    dspSuppressed = false
                     rebuildDebounceJob?.cancel()
                     rebuildDebounceJob = serviceScope.launch {
                         delay(500)
@@ -578,8 +581,40 @@ class PlaybackService : MediaLibraryService() {
             newPlayer.setPlaybackParameters(params)
             newPlayer.playWhenReady = playWhenReady
             updateWidget()
+            if (playWhenReady && !dspSuppressed) {
+                armSilenceWatchdog()
+            }
         } finally {
             rebuilding = false
+        }
+    }
+
+    private fun armSilenceWatchdog() {
+        silenceWatchdogJob?.cancel()
+        silenceWatchdogJob = serviceScope.launch {
+            delay(3000)
+            var maxRms = 0f
+            repeat(4) {
+                val current = player ?: return@launch
+                if (!current.isPlaying) return@launch
+                if (!VisualizerState.running) return@launch
+                if (VisualizerState.rmsLevel > maxRms) maxRms = VisualizerState.rmsLevel
+                delay(1000)
+            }
+            val current = player ?: return@launch
+            if (current.isPlaying && VisualizerState.running && maxRms < 0.001f) {
+                diagAppend("WATCHDOG silencio detectado con DSP activo -> suprimiendo DSP")
+                dspSuppressed = true
+                silenceWatchdogJob = null
+                rebuildPlayer()
+                runCatching {
+                    Toast.makeText(
+                        applicationContext,
+                        getString(R.string.dsp_auto_disabled),
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
+            }
         }
     }
 
@@ -852,6 +887,7 @@ class PlaybackService : MediaLibraryService() {
         widgetTickHandler.removeCallbacksAndMessages(null)
         dspObserverJob?.cancel()
         rebuildDebounceJob?.cancel()
+        silenceWatchdogJob?.cancel()
         serviceScope.cancel()
         runCatching { unregisterReceiver(usbReceiver) }
         runCatching { usbProbeExecutor.shutdownNow() }

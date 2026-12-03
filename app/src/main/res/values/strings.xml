@@ -96,6 +96,7 @@
     <string name="tags_saved">Etiquetas guardadas</string>
     <string name="tags_error">No se pudo guardar</string>
     <string name="tags_restored">Etiquetas restauradas</string>
+    <string name="dsp_auto_disabled">DSP desactivado automáticamente: no se detectó señal de audio. Reactiva el EQ cuando quieras.</string>
     <string name="write_access_denied">Permiso de escritura denegado</string>
     <string name="bitperfect">Bit-perfect (directo al DAC)</string>
     <string name="out_usb">DAC USB</string>
