@@ -114,6 +114,8 @@ class PlaybackService : MediaLibraryService() {
     private var lastToggleAt = 0L
     private var lastToggleKey = 0
 
+    private var player: ExoPlayer? = null
+
     private val widgetTickHandler = Handler(Looper.getMainLooper())
     private val widgetTickRunnable = Runnable { updateWidget() }
 
@@ -301,6 +303,7 @@ class PlaybackService : MediaLibraryService() {
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .setMediaSourceFactory(DefaultMediaSourceFactory(this, extractorsFactory))
             .build()
+        this.player = player
 
         if (AudioPrefs.isBitPerfectEnabled(this) &&
             !AudioPrefs.isSafeAudioMode(this) &&
@@ -773,6 +776,7 @@ class PlaybackService : MediaLibraryService() {
             release()
         }
         mediaSession = null
+        player = null
         equalizerManager.detach()
         visualizerManager.stop()
         super.onDestroy()

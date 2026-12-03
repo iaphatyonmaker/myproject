@@ -116,7 +116,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     private var tickerJob: Job? = null
     private var sleepJob: Job? = null
 
-    private val playerListener = object : Player.Listener {
+    private val playerListener = object : MediaController.Listener {
         override fun onIsPlayingChanged(playing: Boolean) {
             isPlaying = playing
             restartTicker()
@@ -149,14 +149,35 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
         override fun onRepeatModeChanged(mode: Int) {
             repeatMode = mode
         }
+
+        override fun onDisconnected(controller: MediaController) {
+            if (this@PlayerViewModel.controller === controller) {
+                this@PlayerViewModel.controller = null
+            }
+            scheduleReconnect()
+        }
     }
 
+    private var reconnectAttempts = 0
+    private var disposed = false
+
     init {
+        connectController()
+    }
+
+    private fun connectController() {
+        if (disposed) return
+        val app = getApplication<Application>()
         val token = SessionToken(app, ComponentName(app, PlaybackService::class.java))
         val future = MediaController.Builder(app, token).buildAsync()
         future.addListener({
-            val c = runCatching { future.get() }.getOrNull() ?: return@addListener
+            val c = runCatching { future.get() }.getOrNull()
+            if (c == null) {
+                scheduleReconnect()
+                return@addListener
+            }
             controller = c
+            reconnectAttempts = 0
             c.addListener(playerListener)
             replayGainEnabled = AudioPrefs.isReplayGainEnabled(app)
             gaplessEnabled = AudioPrefs.isGaplessEnabled(app)
@@ -170,6 +191,15 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
             applyTargetVolume()
         }, ContextCompat.getMainExecutor(app))
         controllerFuture = future
+    }
+
+    private fun scheduleReconnect() {
+        if (disposed || reconnectAttempts >= 6) return
+        reconnectAttempts++
+        viewModelScope.launch {
+            delay(600L * reconnectAttempts)
+            connectController()
+        }
     }
 
     fun syncFromController() {
@@ -598,6 +628,7 @@ class PlayerViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     override fun onCleared() {
+        disposed = true
         val future = controllerFuture
         if (future != null) {
             runCatching {
